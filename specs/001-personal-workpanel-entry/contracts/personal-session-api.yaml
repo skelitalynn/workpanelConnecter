@@ -1,0 +1,454 @@
+openapi: 3.1.0
+info:
+  title: WorkPet Personal Session API
+  version: 0.1.0
+  description: >-
+    WorkPet 与 Connector 之间的个人账号会话和群聊契约。该契约与旧 pet token API
+    并行；除登录与健康检查外，所有接口使用 Connector 设备会话鉴权。
+servers:
+  - url: https://www.coffeecookie.online
+paths:
+  /v1/health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: Connector 可用
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, service]
+                properties:
+                  ok: { type: boolean, const: true }
+                  service: { type: string }
+
+  /v1/user-environments:
+    get:
+      operationId: listUserEnvironments
+      responses:
+        '200':
+          description: 可登录入口
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [defaultEnvironmentId, environments]
+                properties:
+                  defaultEnvironmentId: { type: string, const: '8080' }
+                  environments:
+                    type: array
+                    items: { $ref: '#/components/schemas/Environment' }
+
+  /v1/user-sessions:
+    post:
+      operationId: createUserSession
+      description: >-
+        登录凭据只用于本次上游登录，不得持久化或记录。正式运行时仅接受来自
+        loopback 受信任反向代理且 X-Forwarded-Proto=https 的请求。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [environmentId, username, password, deviceId]
+              properties:
+                environmentId:
+                  type: string
+                  enum: ['8080', '8081']
+                username: { type: string, minLength: 1, maxLength: 200 }
+                password: { type: string, minLength: 1, maxLength: 1000 }
+                deviceId: { type: string, minLength: 16, maxLength: 200 }
+      responses:
+        '201':
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/user-sessions/current/revoke:
+    post:
+      operationId: revokeCurrentUserSession
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: 当前设备会话已撤销 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/user-me:
+    get:
+      operationId: getCurrentUser
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前个人身份
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/user-groups:
+    get:
+      operationId: listAuthorizedGroups
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 当前用户有权访问的群组
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups:
+                    type: array
+                    items: { $ref: '#/components/schemas/GroupSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/user-groups/{groupId}:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      operationId: getAuthorizedGroup
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 群组详情和可提及成员
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/user-groups/{groupId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      operationId: listGroupMessages
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: before
+          in: query
+          schema: { type: string }
+          description: 不透明的向前分页游标；省略时返回最新一页。
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: 一页权威群消息，按时间升序返回
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages, hasMore]
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  previousCursor: { type: [string, 'null'] }
+                  hasMore: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: sendGroupMessage
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientMessageId, content, mentionMemberIds]
+              properties:
+                clientMessageId:
+                  type: string
+                  minLength: 16
+                  maxLength: 200
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 20000
+                mentionMemberIds:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 50
+                  items: { type: string }
+      responses:
+        '200':
+          description: 幂等重放，返回原接受结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendResult' }
+        '201':
+          description: 消息被 WorkPanel 接受
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendResult' }
+        '409':
+          description: 相同 clientMessageId 被用于不同内容
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/user-groups/{groupId}/read:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      operationId: markGroupRead
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [throughMessageId]
+              properties:
+                throughMessageId: { type: string }
+      responses:
+        '204': { description: WorkPanel 已接受已读位置 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/user-sync:
+    get:
+      operationId: syncAuthorizedGroupEvents
+      description: 跨全部授权群组增量拉取；不返回流式 delta。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+          description: 上次成功响应返回的不透明游标；首次可省略。
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        '200':
+          description: 增量事件
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nextCursor, events]
+                properties:
+                  nextCursor: { type: string }
+                  events:
+                    type: array
+                    items: { $ref: '#/components/schemas/SyncEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/user-agent-runs/{runId}:
+    parameters:
+      - name: runId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getAgentRunStatus
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: 非流式 Agent 状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRun' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-connector-session
+  parameters:
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: 请求无效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: 登录失败、会话到期、已撤销或上游会话失效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: 当前用户无权访问该群组或成员
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UpstreamUnavailable:
+      description: WorkPanel 暂时不可用
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Environment:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, default]
+      properties:
+        id: { type: string, enum: ['8080', '8081'] }
+        purpose: { type: string, enum: [production, canary] }
+        default: { type: boolean }
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [id, username, environmentId, expiresAt]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: [string, 'null'] }
+        environmentId: { type: string, enum: ['8080', '8081'] }
+        expiresAt: { type: string, format: date-time }
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt, user]
+      properties:
+        token: { type: string, description: 仅此响应返回的 Connector 会话 token }
+        expiresAt: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/CurrentUser' }
+    GroupSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, unreadCount]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        unreadCount: { type: integer, minimum: 0 }
+        lastMessagePreview: { type: [string, 'null'] }
+        lastMessageAt: { type: [string, 'null'], format: date-time }
+    GroupMember:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, kind, active]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        kind: { type: string, enum: [user, agent] }
+        active: { type: boolean }
+    GroupDetail:
+      type: object
+      additionalProperties: false
+      required: [id, name, members]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/GroupMember' }
+    MessageSender:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, kind]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        kind: { type: string, enum: [user, agent] }
+    ChatMessage:
+      type: object
+      additionalProperties: false
+      required: [id, groupId, sender, content, mentionMemberIds, createdAt]
+      properties:
+        id: { type: string }
+        groupId: { type: string }
+        sender: { $ref: '#/components/schemas/MessageSender' }
+        content: { type: string }
+        mentionMemberIds:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+        runIds:
+          type: array
+          items: { type: string }
+    SendResult:
+      type: object
+      additionalProperties: false
+      required: [status, clientMessageId, messageId, runIds, idempotent]
+      properties:
+        status: { type: string, enum: [accepted] }
+        clientMessageId: { type: string }
+        messageId: { type: string }
+        runIds:
+          type: array
+          items: { type: string }
+        idempotent: { type: boolean }
+    AgentRun:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [processing, completed, failed] }
+        error: { type: [string, 'null'] }
+    SyncEvent:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, message]
+          properties:
+            type: { type: string, const: message.created }
+            message: { $ref: '#/components/schemas/ChatMessage' }
+        - type: object
+          additionalProperties: false
+          required: [type, groupId, unreadCount]
+          properties:
+            type: { type: string, const: group.unread }
+            groupId: { type: string }
+            unreadCount: { type: integer, minimum: 0 }
+        - type: object
+          additionalProperties: false
+          required: [type, groupId, throughMessageId]
+          properties:
+            type: { type: string, const: group.read }
+            groupId: { type: string }
+            throughMessageId: { type: string }
+        - type: object
+          additionalProperties: false
+          required: [type, run]
+          properties:
+            type: { type: string, const: agent.run }
+            run: { $ref: '#/components/schemas/AgentRun' }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, const: permissions.changed }
+    Error:
+      type: object
+      additionalProperties: true
+      required: [error, code]
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum:
+            - BAD_REQUEST
+            - INVALID_CREDENTIALS
+            - SESSION_EXPIRED
+            - SESSION_REVOKED
+            - UPSTREAM_SESSION_INVALID
+            - GROUP_FORBIDDEN
+            - NOT_FOUND
+            - IDEMPOTENCY_CONFLICT
+            - UPSTREAM_UNAVAILABLE

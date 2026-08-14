@@ -51,13 +51,47 @@
         </div>
         <span id="connectionBadge" class="connection-badge">未连接</span>
       </div>
-      <div id="msgList" class="msg-list" aria-live="polite"></div>
-      <form id="composer" class="panel-foot">
-        <input id="input" class="input" type="text" placeholder="对 WorkPanel 说点什么…" autocomplete="off" />
-        <button id="sendBtn" class="send-btn" type="submit" aria-label="发送消息">
-          <span>发送</span><span aria-hidden="true">↗</span>
-        </button>
-      </form>
+      <section id="loginView" class="auth-view">
+        <form id="loginForm" class="login-form">
+          <label>
+            <span>WorkPanel 端口</span>
+            <select id="environmentSelect" class="input select-input">
+              <option value="8080" selected>8080</option>
+              <option value="8081">8081</option>
+            </select>
+          </label>
+          <label>
+            <span>账号</span>
+            <input id="usernameInput" class="input" type="text" autocomplete="username" maxlength="200" />
+          </label>
+          <label>
+            <span>密码</span>
+            <input id="passwordInput" class="input" type="password" autocomplete="current-password" maxlength="1000" />
+          </label>
+          <p id="loginError" class="login-error is-hidden" role="alert"></p>
+          <button id="loginBtn" class="send-btn login-btn" type="submit">登录 WorkPanel</button>
+        </form>
+      </section>
+      <section id="chatView" class="chat-view is-hidden">
+        <div class="account-row">
+          <div>
+            <span class="account-label">当前账号</span>
+            <strong id="currentAccount">—</strong>
+          </div>
+          <button id="logoutBtn" class="text-btn" type="button">退出</button>
+        </div>
+        <label class="group-picker">
+          <span>我的群组</span>
+          <select id="groupSelect" class="input select-input"></select>
+        </label>
+        <div id="msgList" class="msg-list" aria-live="polite"></div>
+        <form id="composer" class="panel-foot">
+          <input id="input" class="input" type="text" placeholder="对 WorkPanel 说点什么…" autocomplete="off" />
+          <button id="sendBtn" class="send-btn" type="submit" aria-label="发送消息">
+            <span>发送</span><span aria-hidden="true">↗</span>
+          </button>
+        </form>
+      </section>
     </section>
   </main>
 

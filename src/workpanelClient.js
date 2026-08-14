@@ -4,6 +4,8 @@
  * Never bypass to invent worker URLs — only WP group APIs.
  */
 
+import { requestWorkPanelJson } from './workpanelHttp.js';
+
 const tokenCache = new Map(); // baseUrl -> { token, expMs }
 
 function baseOf(server) {
@@ -17,39 +19,13 @@ function authOf(server) {
   };
 }
 
-async function fetchJson(url, { method = 'GET', token, body, timeoutMs = 8000 } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const headers = { accept: 'application/json' };
-    if (token) headers.authorization = `Bearer ${token}`;
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    const res = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const text = await res.text();
-    let json = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = { raw: text };
-    }
-    return { ok: res.ok, status: res.status, json };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function wpLogin(server, { timeoutMs = 5000 } = {}) {
   const base = baseOf(server);
   const cached = tokenCache.get(base);
   if (cached && cached.expMs > Date.now()) return cached.token;
 
   const { username, password } = authOf(server);
-  const res = await fetchJson(`${base}/api/auth/login`, {
+  const res = await requestWorkPanelJson(`${base}/api/auth/login`, {
     method: 'POST',
     body: { username, password },
     timeoutMs,
@@ -64,13 +40,13 @@ export async function wpLogin(server, { timeoutMs = 5000 } = {}) {
 
 export async function wpHealth(server, { timeoutMs = 3000 } = {}) {
   const base = baseOf(server);
-  const res = await fetchJson(`${base}/api/health`, { timeoutMs });
+  const res = await requestWorkPanelJson(`${base}/api/health`, { timeoutMs });
   return res.ok && res.json?.ok !== false;
 }
 
 export async function wpResolveGroup(server, team, token) {
   const base = baseOf(server);
-  const groupsRes = await fetchJson(`${base}/api/groups`, { token });
+  const groupsRes = await requestWorkPanelJson(`${base}/api/groups`, { token });
   if (!groupsRes.ok || !Array.isArray(groupsRes.json)) {
     throw new Error(`wp list groups failed HTTP ${groupsRes.status}`);
   }
@@ -83,7 +59,7 @@ export async function wpResolveGroup(server, team, token) {
   if (!group) {
     throw new Error(`wp group not found: ${keyName || keyId}`);
   }
-  const stateRes = await fetchJson(`${base}/api/groups/${group.id}`, { token });
+  const stateRes = await requestWorkPanelJson(`${base}/api/groups/${group.id}`, { token });
   if (!stateRes.ok) {
     throw new Error(`wp group state failed HTTP ${stateRes.status}`);
   }
@@ -193,7 +169,7 @@ export async function dispatchWorkPanel(server, team, prompt, { timeoutMs = 2000
     }
 
     const content = `@${coordinator.displayName} 【Connecter 调度】\n${prompt}`;
-    const res = await fetchJson(`${baseOf(server)}/api/messages`, {
+    const res = await requestWorkPanelJson(`${baseOf(server)}/api/messages`, {
       method: 'POST',
       token,
       timeoutMs,

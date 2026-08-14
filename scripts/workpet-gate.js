@@ -8,11 +8,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const _sdk = await import(path.join(root, 'apps/workpet/ui/connecterApi.js'));
+const _sdk = await import(
+  pathToFileURL(path.join(root, 'apps/workpet/ui/connecterApi.js')).href
+);
 const { createConnecterClient } = _sdk.default || _sdk;
 
 const BASE = process.env.WORKPET_BASE_URL || 'http://127.0.0.1:80';

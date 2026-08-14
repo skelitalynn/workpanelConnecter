@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { createPersonalConnecterClient } from '../ui/connecterApi.js';
+
+const requests = [];
+const fetchImpl = async (url, options = {}) => {
+  requests.push({ url, options });
+  return {
+    ok: true,
+    status: url.endsWith('/v1/user-sessions') ? 201 : 200,
+    json: async () => ({ ok: true }),
+  };
+};
+
+const client = createPersonalConnecterClient({
+  connecterBaseUrl: 'https://www.coffeecookie.online/',
+  fetchImpl,
+});
+await client.environments();
+await client.login({
+  environmentId: '8080',
+  username: 'alice',
+  password: 'fixture-password',
+  deviceId: 'fixture-device-0001',
+});
+client.setToken('fixture-user-session-token');
+await client.me();
+await client.groups();
+await client.group('group/with slash');
+await client.revoke();
+
+assert.equal(requests[0].url, 'https://www.coffeecookie.online/v1/user-environments');
+assert.equal(requests[0].options.headers.Authorization, undefined);
+assert.equal(JSON.parse(requests[1].options.body).environmentId, '8080');
+assert.equal(requests[2].options.headers.Authorization, 'Bearer fixture-user-session-token');
+assert.ok(requests[4].url.endsWith('/v1/user-groups/group%2Fwith%20slash'));
+assert.equal(requests[5].options.method, 'POST');
+console.log('WORKPET_CONNECTER_API_OK');

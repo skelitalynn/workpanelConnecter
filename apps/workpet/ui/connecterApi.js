@@ -2,16 +2,9 @@
  * 纯 JS、无依赖、浏览器/Tauri/Node 三端通用（UMD）。
  * 契约见 docs/workconnector-system-design.md §3 与 src/relay/handlers.js。
  */
-(function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.ConnecterClient = factory();
-  }
-})(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
+'use strict';
 
-  function createConnecterClient(cfg) {
+export function createConnecterClient(cfg) {
     const base = String(cfg.connecterBaseUrl || cfg.baseUrl || '').replace(/\/+$/, '');
     const token = cfg.token || '';
     const defaults = {
@@ -87,7 +80,59 @@
       /** POST /v1/session/revoke */
       revoke: () => request('/v1/session/revoke', { method: 'POST' }),
     };
+}
+
+export function createPersonalConnecterClient(cfg) {
+  const base = String(cfg.connecterBaseUrl || cfg.baseUrl || '').replace(/\/+$/, '');
+  const fetchImpl = cfg.fetchImpl || globalThis.fetch;
+  let token = cfg.token || '';
+  if (!base) throw new Error('connecterBaseUrl required');
+  if (typeof fetchImpl !== 'function') throw new Error('fetch unavailable');
+
+  async function request(path, { authenticated = true, ...options } = {}) {
+    const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
+    if (authenticated) {
+      if (!token) throw new Error('personal session token required');
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetchImpl(`${base}${path}`, { ...options, headers });
+    } catch (error) {
+      const wrapped = new Error(`network: ${error.message}`);
+      wrapped.kind = 'network';
+      throw wrapped;
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(body.error || `HTTP ${response.status}`);
+      error.status = response.status;
+      error.code = body.code;
+      error.body = body;
+      error.kind = 'http';
+      throw error;
+    }
+    return body;
   }
 
-  return { createConnecterClient };
-});
+  return {
+    setToken(value) {
+      token = value || '';
+    },
+    clearToken() {
+      token = '';
+    },
+    environments: () => request('/v1/user-environments', { authenticated: false }),
+    login: (credentials) =>
+      request('/v1/user-sessions', {
+        authenticated: false,
+        method: 'POST',
+        body: JSON.stringify(credentials),
+      }),
+    me: () => request('/v1/user-me'),
+    groups: () => request('/v1/user-groups'),
+    group: (groupId) => request(`/v1/user-groups/${encodeURIComponent(groupId)}`),
+    revoke: () => request('/v1/user-sessions/current/revoke', { method: 'POST' }),
+  };
+}

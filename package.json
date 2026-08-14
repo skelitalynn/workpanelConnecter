@@ -19,6 +19,8 @@
     "gate:relay": "node scripts/relay-gate.js",
     "test:workpet": "node scripts/workpet-gate.js",
     "gate:workpet": "node scripts/workpet-gate.js",
+    "test:personal-session": "node scripts/personal-session-unit.js && node scripts/personal-session-gate.js && node apps/workpet/tests/sessionStore.test.mjs && node apps/workpet/tests/chatState.test.mjs && node apps/workpet/tests/connecterApi.test.mjs",
+    "test:personal-chat": "node scripts/personal-chat-gate.js",
     "test:e2e-resume": "node scripts/e2e-resume-test.js",
     "test:relay-unit": "node scripts/relay-unit-smoke.js"
   },

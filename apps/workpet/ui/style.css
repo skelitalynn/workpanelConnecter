@@ -26,7 +26,8 @@ body {
 }
 
 button,
-input { font: inherit; }
+input,
+select { font: inherit; }
 
 button { -webkit-app-region: no-drag; }
 
@@ -331,6 +332,75 @@ button { -webkit-app-region: no-drag; }
   border-color: rgba(112, 240, 187, 0.24);
   background: rgba(112, 240, 187, 0.08);
 }
+
+.auth-view,
+.chat-view {
+  min-height: 0;
+  flex: 1;
+}
+
+.auth-view {
+  padding: 18px;
+  overflow-y: auto;
+}
+
+.login-form {
+  display: grid;
+  gap: 13px;
+}
+
+.login-form label,
+.group-picker {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.select-input { appearance: auto; }
+
+.login-btn {
+  width: 100%;
+  justify-content: center;
+  margin-top: 3px;
+}
+
+.login-error {
+  margin: 0;
+  color: #ffb7c4;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.chat-view {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-row {
+  padding: 10px 14px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.account-label {
+  display: block;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.account-row strong { font-size: 11px; }
+
+.text-btn {
+  border: 0;
+  color: var(--cyan);
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.group-picker { padding: 0 14px 8px; }
 
 .msg-list {
   min-height: 0;

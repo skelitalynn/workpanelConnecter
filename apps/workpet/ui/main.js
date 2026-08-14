@@ -1,4 +1,6 @@
-import './connecterApi.js';
+import { createConnecterClient, createPersonalConnecterClient } from './connecterApi.js';
+import { createSessionStore } from './sessionStore.js';
+import { createChatState } from './chatState.js';
 import { Live2DPet } from './live2dPet.js';
 import {
   PET_SIZE_STEPS,
@@ -18,11 +20,22 @@ const titleEl = $('panelTitle');
 const connectionBadge = $('connectionBadge');
 const speechBubble = $('speechBubble');
 const loadingHint = $('loadingHint');
+const loginView = $('loginView');
+const chatView = $('chatView');
+const environmentSelect = $('environmentSelect');
+const usernameInput = $('usernameInput');
+const passwordInput = $('passwordInput');
+const loginError = $('loginError');
+const groupSelect = $('groupSelect');
 
 const PANEL_SIZE = { width: 440, height: 680 };
 const PET_SCALE_STORAGE_KEY = 'workpet.petScale';
 
 let client = null;
+let personalClient = null;
+let sessionStore = null;
+let chatState = null;
+let currentUser = null;
 let cfg = {};
 let cursor = 0;
 let pollTimer = null;
@@ -135,13 +148,30 @@ function applyConfig(value) {
   cfg = value || {};
   $('petName').textContent = cfg.petName || 'WorkPet';
   titleEl.textContent = cfg.group || cfg.env || '本地桌宠';
-  if (cfg.connecterBaseUrl && cfg.token) {
-    client = window.ConnecterClient.createConnecterClient(cfg);
+  if (cfg.connecterBaseUrl) {
+    personalClient = createPersonalConnecterClient(cfg);
+    sessionStore = createSessionStore();
+  }
+  if (cfg.legacyMode === true && cfg.connecterBaseUrl && cfg.token) {
+    client = createConnecterClient(cfg);
   }
   cursor = 0;
 }
 
 async function checkConnection() {
+  if (personalClient) {
+    try {
+      const result = await personalClient.environments();
+      environmentSelect.value = localStorage.getItem('workpet.lastEnvironment') || result.defaultEnvironmentId || '8080';
+      await restorePersonalSession();
+      return;
+    } catch (error) {
+      connectionBadge.textContent = '连接失败';
+      setPetState('error');
+      addMsg(`中继连接失败：${error.message}`, 'err');
+      return;
+    }
+  }
   if (!client) {
     connectionBadge.textContent = '仅桌宠模式';
     return;
@@ -158,9 +188,130 @@ async function checkConnection() {
   }
 }
 
+function showLogin(error = '') {
+  currentUser = null;
+  loginView.classList.remove('is-hidden');
+  chatView.classList.add('is-hidden');
+  loginError.textContent = error;
+  loginError.classList.toggle('is-hidden', !error);
+  connectionBadge.textContent = personalClient ? '请登录' : '未连接';
+  connectionBadge.classList.remove('online');
+}
+
+function showAccount(user) {
+  currentUser = user;
+  loginView.classList.add('is-hidden');
+  chatView.classList.remove('is-hidden');
+  $('currentAccount').textContent = user.displayName || user.username;
+  connectionBadge.textContent = `在线 · ${user.environmentId}`;
+  connectionBadge.classList.add('online');
+}
+
+async function loadPersonalGroups() {
+  const response = await personalClient.groups();
+  const snapshot = chatState.updateGroups(response.groups || []);
+  groupSelect.replaceChildren();
+  for (const group of snapshot.groups) {
+    const option = document.createElement('option');
+    option.value = group.id;
+    option.textContent = group.unreadCount ? `${group.name} (${group.unreadCount})` : group.name;
+    groupSelect.appendChild(option);
+  }
+  if (snapshot.selectedGroupId) {
+    groupSelect.value = snapshot.selectedGroupId;
+    await openPersonalGroup(snapshot.selectedGroupId);
+  } else {
+    titleEl.textContent = '暂无可访问群组';
+    msgList.replaceChildren();
+    addMsg('你的 WorkPanel 账号当前没有可访问群组。', 'sys');
+  }
+}
+
+async function openPersonalGroup(groupId) {
+  const detail = await personalClient.group(groupId);
+  titleEl.textContent = detail.name || groupId;
+  msgList.replaceChildren();
+  addMsg(`已进入 ${detail.name || groupId}`, 'sys', `${detail.members?.length || 0} 位成员`);
+}
+
+async function restorePersonalSession() {
+  const environmentId = environmentSelect.value || '8080';
+  chatState = createChatState({ environmentId });
+  const target = { connecterBaseUrl: cfg.connecterBaseUrl, environmentId };
+  const token = await sessionStore.load(target);
+  if (!token) return showLogin();
+  personalClient.setToken(token);
+  try {
+    const user = await personalClient.me();
+    showAccount(user);
+    await loadPersonalGroups();
+  } catch (error) {
+    personalClient.clearToken();
+    await sessionStore.delete(target).catch(() => {});
+    showLogin(error.status === 401 ? '登录已过期，请重新登录。' : '恢复登录失败，请重试。');
+  }
+}
+
+async function loginPersonal(event) {
+  event.preventDefault();
+  if (!personalClient || !sessionStore) return;
+  const environmentId = environmentSelect.value || '8080';
+  const credentials = {
+    environmentId,
+    username: usernameInput.value.trim(),
+    password: passwordInput.value,
+    deviceId: sessionStore.getDeviceId(),
+  };
+  $('loginBtn').disabled = true;
+  loginError.classList.add('is-hidden');
+  try {
+    const result = await personalClient.login(credentials);
+    personalClient.setToken(result.token);
+    await sessionStore.commitLogin({
+      connecterBaseUrl: cfg.connecterBaseUrl,
+      environmentId,
+      token: result.token,
+      revoke: () => personalClient.revoke(),
+    });
+    localStorage.setItem('workpet.lastEnvironment', environmentId);
+    chatState = createChatState({ environmentId });
+    showAccount(result.user);
+    await loadPersonalGroups();
+  } catch (error) {
+    personalClient.clearToken();
+    showLogin(error.message || '登录失败');
+  } finally {
+    passwordInput.value = '';
+    $('loginBtn').disabled = false;
+  }
+}
+
+async function logoutPersonal() {
+  if (!personalClient || !currentUser) return;
+  const target = {
+    connecterBaseUrl: cfg.connecterBaseUrl,
+    environmentId: currentUser.environmentId,
+  };
+  await personalClient.revoke().catch(() => {});
+  await sessionStore.delete(target).catch(() => {});
+  personalClient.clearToken();
+  showLogin();
+  usernameInput.focus();
+}
+
+async function selectPersonalGroup() {
+  const snapshot = chatState.selectGroup(groupSelect.value);
+  if (snapshot.selectedGroupId) await openPersonalGroup(snapshot.selectedGroupId);
+}
+
 async function send() {
   const text = input.value.trim();
   if (!text || sending) return;
+  if (personalClient && currentUser) {
+    addMsg('文字聊天接口将在下一阶段接入。', 'sys');
+    input.value = '';
+    return;
+  }
   if (!client) {
     addMsg('请先配置 connecterBaseUrl 和 token。', 'err');
     showBubble('我已经醒了，但还没有连接到 WorkPanel。');
@@ -238,7 +389,8 @@ async function expand() {
   cursor = 0;
   clearInterval(pollTimer);
   pollTimer = setInterval(pollMessages, cfg.pollIntervalMs || 2000);
-  input.focus();
+  if (!loginView.classList.contains('is-hidden')) usernameInput.focus();
+  else input.focus();
 }
 
 async function collapse() {
@@ -278,6 +430,9 @@ async function init() {
     event.preventDefault();
     send();
   });
+  $('loginForm').addEventListener('submit', loginPersonal);
+  $('logoutBtn').addEventListener('click', logoutPersonal);
+  groupSelect.addEventListener('change', selectPersonalGroup);
   document.addEventListener('keydown', (event) => {
     if (!event.ctrlKey || panelOpen) return;
     if (event.key === '+' || event.key === '=') {

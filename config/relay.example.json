@@ -9,6 +9,24 @@
   "auth": {
     "tokens": ["dev-ops-token-change-me"]
   },
+  "personalAccess": {
+    "defaultEnvironmentId": "8080",
+    "sessionTtlSeconds": 604800,
+    "permissionCacheTtlSeconds": 60,
+    "eventRetentionSeconds": 604800,
+    "masterKeyEnv": "CONNECTER_SESSION_MASTER_KEY",
+    "allowInsecureLoginForTests": false,
+    "environments": {
+      "8080": {
+        "baseUrl": "http://127.0.0.1:8080",
+        "role": "production"
+      },
+      "8081": {
+        "baseUrl": "http://127.0.0.1:8081",
+        "role": "canary"
+      }
+    }
+  },
   "allowProdFromPet": false,
   "rateLimitPerMin": 60,
   "backends": {

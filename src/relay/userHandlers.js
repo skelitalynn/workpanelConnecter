@@ -1,0 +1,104 @@
+import { PersonalApiError } from './errors.js';
+import { createUserSession, revokeUserSession } from './userSessions.js';
+
+function requiredString(value, field, min = 1, max = 1000) {
+  if (typeof value !== 'string' || value.length < min || value.length > max) {
+    throw new PersonalApiError('BAD_REQUEST', `Invalid ${field}`);
+  }
+  return value;
+}
+
+export function createUserHandlers({ config, database, masterKey, adapter }) {
+  const personal = config.personalAccess || {};
+
+  function environments() {
+    const defaultEnvironmentId = personal.defaultEnvironmentId || '8080';
+    return {
+      status: 200,
+      body: {
+        defaultEnvironmentId,
+        environments: Object.entries(personal.environments || {}).map(([id, value]) => ({
+          id,
+          purpose: value.role || (id === '8080' ? 'production' : 'canary'),
+          default: id === defaultEnvironmentId,
+        })),
+      },
+    };
+  }
+
+  async function login(body) {
+    const allowed = new Set(['environmentId', 'username', 'password', 'deviceId']);
+    if (!body || Object.keys(body).some((key) => !allowed.has(key))) {
+      throw new PersonalApiError('BAD_REQUEST', 'Unexpected login field');
+    }
+    const environmentId = requiredString(body.environmentId, 'environmentId', 4, 4);
+    if (!personal.environments?.[environmentId]) {
+      throw new PersonalApiError('BAD_REQUEST', 'Unknown environment');
+    }
+    const username = requiredString(body.username, 'username', 1, 200);
+    const password = requiredString(body.password, 'password', 1, 1000);
+    const deviceId = requiredString(body.deviceId, 'deviceId', 16, 200);
+    const identity = await adapter.login(environmentId, username, password);
+    const issued = createUserSession({
+      database,
+      identity,
+      deviceId,
+      masterKey,
+      ttlMs: Number(personal.sessionTtlSeconds || 604800) * 1000,
+    });
+    return {
+      status: 201,
+      body: {
+        token: issued.connectorToken,
+        expiresAt: issued.expiresAt,
+        user: {
+          ...issued.user,
+          environmentId: issued.environmentId,
+          expiresAt: issued.expiresAt,
+        },
+      },
+    };
+  }
+
+  function me(identity) {
+    return {
+      status: 200,
+      body: {
+        id: identity.wpUserId,
+        username: identity.username,
+        displayName: identity.displayName || null,
+        environmentId: identity.environmentId,
+        expiresAt: identity.expiresAt,
+      },
+    };
+  }
+
+  async function groups(identity) {
+    const items = await adapter.listAuthorizedGroups(identity);
+    return { status: 200, body: { groups: items } };
+  }
+
+  async function group(identity, groupId) {
+    const state = await adapter.getAuthorizedGroup(identity, groupId);
+    return {
+      status: 200,
+      body: {
+        id: state.group?.id || groupId,
+        name: state.group?.name || '',
+        members: (state.members || []).map((member) => ({
+          id: member.id,
+          displayName: member.displayName,
+          kind: member.kind,
+          active: member.isActive === true,
+        })),
+      },
+    };
+  }
+
+  function revoke(identity) {
+    revokeUserSession(database, identity.sessionId);
+    return { status: 204, body: null };
+  }
+
+  return { environments, login, me, groups, group, revoke };
+}

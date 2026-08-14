@@ -8,6 +8,66 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let _db = null;
 let _writeChain = Promise.resolve();
 
+function discoverMigrations() {
+  const dir = path.join(__dirname, 'migrations');
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .map((name) => {
+      const match = /^(\d+)-(.+)\.sql$/.exec(name);
+      if (!match) return null;
+      return {
+        version: Number(match[1]),
+        name,
+        sql: fs.readFileSync(path.join(dir, name), 'utf8'),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.version - b.version);
+}
+
+export function runMigrations(database) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  const migrations = discoverMigrations();
+  const knownVersions = new Set(migrations.map((migration) => migration.version));
+  const applied = database
+    .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
+    .all();
+  const unknown = applied.find((row) => !knownVersions.has(Number(row.version)));
+  if (unknown) {
+    throw new Error(
+      `Database has newer migration version ${unknown.version}; this Connector cannot start safely`
+    );
+  }
+
+  const appliedVersions = new Set(applied.map((row) => Number(row.version)));
+  for (const migration of migrations) {
+    if (appliedVersions.has(migration.version)) continue;
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec(migration.sql);
+      database
+        .prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)')
+        .run(migration.version, migration.name);
+      database.exec('COMMIT');
+    } catch (error) {
+      try {
+        database.exec('ROLLBACK');
+      } catch {
+        // Preserve the migration failure as the primary error.
+      }
+      throw error;
+    }
+  }
+}
+
 export function getDbPath(config, root) {
   const rel = config?.db?.path || 'data/connector.db';
   return path.isAbsolute(rel) ? rel : path.join(root, rel);
@@ -16,12 +76,18 @@ export function getDbPath(config, root) {
 export function openDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-  db.exec(schema);
-  _db = db;
-  return db;
+  try {
+    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA foreign_keys = ON;');
+    runMigrations(db);
+    const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    db.exec(schema);
+    _db = db;
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export function db() {

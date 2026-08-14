@@ -1,0 +1,167 @@
+import { requestWorkPanelJson } from '../workpanelHttp.js';
+import { PersonalApiError } from './errors.js';
+
+function trimBase(value) {
+  return String(value || '').replace(/\/+$/, '');
+}
+
+function mapFailure(response, fallbackCode = 'UPSTREAM_UNAVAILABLE') {
+  if (response?.status === 401) return new PersonalApiError('UPSTREAM_SESSION_INVALID');
+  if (response?.status === 403) return new PersonalApiError('GROUP_FORBIDDEN');
+  if (response?.status === 404) return new PersonalApiError('NOT_FOUND');
+  if (response?.status >= 400 && response?.status < 500) {
+    return new PersonalApiError('BAD_REQUEST');
+  }
+  return new PersonalApiError(fallbackCode);
+}
+
+export function createWorkPanelUserAdapter({ environments, http, eventSource } = {}) {
+  const client = http || { requestJson: requestWorkPanelJson };
+
+  function environment(environmentId) {
+    const selected = environments?.[environmentId];
+    if (!selected || !trimBase(selected.baseUrl)) {
+      throw new PersonalApiError('BAD_REQUEST', 'Unknown personal environment');
+    }
+    return { id: environmentId, baseUrl: trimBase(selected.baseUrl) };
+  }
+
+  function context(identity) {
+    if (!identity?.upstreamToken || !identity?.wpUserId) {
+      throw new PersonalApiError('SESSION_INVALID');
+    }
+    return { ...environment(identity.environmentId), token: identity.upstreamToken };
+  }
+
+  async function request(identity, path, options = {}) {
+    const ctx = context(identity);
+    let response;
+    try {
+      response = await client.requestJson(`${ctx.baseUrl}${path}`, {
+        ...options,
+        token: ctx.token,
+      });
+    } catch (error) {
+      throw new PersonalApiError('UPSTREAM_UNAVAILABLE', 'WorkPanel request failed', {
+        cause: error,
+      });
+    }
+    if (!response?.ok) throw mapFailure(response);
+    return response.json;
+  }
+
+  async function login(environmentId, username, password) {
+    const env = environment(environmentId);
+    let loginResponse;
+    try {
+      loginResponse = await client.requestJson(`${env.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        body: { username, password },
+      });
+    } catch (error) {
+      throw new PersonalApiError('UPSTREAM_UNAVAILABLE', 'WorkPanel login unavailable', {
+        cause: error,
+      });
+    }
+    if (!loginResponse?.ok || !loginResponse.json?.token) {
+      if (loginResponse?.status === 401) throw new PersonalApiError('INVALID_CREDENTIALS');
+      throw mapFailure(loginResponse, 'INVALID_CREDENTIALS');
+    }
+    const upstreamToken = loginResponse.json.token;
+    const verifyResponse = await client.requestJson(`${env.baseUrl}/api/auth/verify`, {
+      token: upstreamToken,
+    });
+    if (!verifyResponse?.ok || !verifyResponse.json?.sub) throw mapFailure(verifyResponse);
+    return {
+      environmentId,
+      upstreamToken,
+      wpUserId: String(verifyResponse.json.sub),
+      username: String(verifyResponse.json.username || username),
+      displayName: verifyResponse.json.displayName || verifyResponse.json.username || username,
+      isAdmin: verifyResponse.json.isAdmin === true,
+    };
+  }
+
+  async function listAuthorizedGroups(identity) {
+    const groups = await request(identity, '/api/groups');
+    if (!Array.isArray(groups)) throw new PersonalApiError('UPSTREAM_UNAVAILABLE');
+    return groups;
+  }
+
+  async function getAuthorizedGroup(identity, groupId) {
+    return request(identity, `/api/groups/${encodeURIComponent(groupId)}`);
+  }
+
+  async function listMessages(identity, groupId, before, limit = 50) {
+    const params = new URLSearchParams();
+    if (!before?.createdAt || !before?.id) throw new PersonalApiError('BAD_REQUEST');
+    params.set('beforeCreatedAt', before.createdAt);
+    params.set('beforeId', before.id);
+    params.set('limit', String(Math.min(Math.max(Number(limit) || 50, 1), 200)));
+    return request(
+      identity,
+      `/api/groups/${encodeURIComponent(groupId)}/messages?${params.toString()}`
+    );
+  }
+
+  async function sendMessage(identity, groupId, content, mentionMemberIds = []) {
+    const state = await getAuthorizedGroup(identity, groupId);
+    const sender = (state?.members || []).find(
+      (member) =>
+        member.kind === 'user' &&
+        member.isActive &&
+        String(member.authUserId || member.auth_user_id || '') === String(identity.wpUserId)
+    );
+    if (!sender) throw new PersonalApiError('GROUP_FORBIDDEN', 'No sender for current user');
+    return request(identity, '/api/messages', {
+      method: 'POST',
+      body: {
+        groupId,
+        senderMemberId: sender.id,
+        content,
+        mentionMemberIds,
+      },
+    });
+  }
+
+  async function markRead(identity, groupId) {
+    return request(identity, `/api/groups/${encodeURIComponent(groupId)}/read`, {
+      method: 'PUT',
+      body: {},
+    });
+  }
+
+  function syncEvents(identity, cursor, limit = 50) {
+    context(identity);
+    if (!eventSource?.syncEvents) {
+      throw new PersonalApiError(
+        'UPSTREAM_UNAVAILABLE',
+        'WorkPanel incremental event source is not configured'
+      );
+    }
+    return eventSource.syncEvents(identity, cursor, limit);
+  }
+
+  async function getAgentRun(identity, groupId, runId) {
+    const groups = await listAuthorizedGroups(identity);
+    if (!groups.some((group) => String(group.id) === String(groupId))) {
+      throw new PersonalApiError('GROUP_FORBIDDEN');
+    }
+    const runs = await request(identity, `/api/groups/${encodeURIComponent(groupId)}/runs`);
+    const list = Array.isArray(runs) ? runs : runs?.runs || [];
+    const run = list.find((candidate) => String(candidate.id) === String(runId));
+    if (!run) throw new PersonalApiError('NOT_FOUND');
+    return run;
+  }
+
+  return {
+    login,
+    listAuthorizedGroups,
+    getAuthorizedGroup,
+    listMessages,
+    sendMessage,
+    markRead,
+    syncEvents,
+    getAgentRun,
+  };
+}

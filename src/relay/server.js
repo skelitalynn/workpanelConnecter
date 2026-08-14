@@ -4,9 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { authenticateRequest } from './authPet.js';
 import { createHandlers } from './handlers.js';
-import { openDb, getDbPath, closeDb } from './db.js';
+import { openDb, getDbPath, closeDb, db } from './db.js';
 import { syncConfigPets } from './registry.js';
 import { resumePending } from './delivery.js';
+import { loadSessionMasterKey } from './sessionCrypto.js';
+import { createWorkPanelUserAdapter } from './workpanelUserAdapter.js';
+import { createUserHandlers } from './userHandlers.js';
+import { authenticateUserRequest } from './userAuth.js';
+import { assertSecureLoginTransport } from './transportGuard.js';
+import { serializePersonalError } from './errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '../..');
@@ -66,8 +72,21 @@ export function createRelayServer(options = {}) {
     : loadRelayConfig(options.configPath);
   const { path: cfgPath, config } = loaded;
   const handlers = createHandlers({ config });
+  const personalEnabled = Boolean(config.personalAccess);
+  const masterKey = personalEnabled
+    ? options.masterKey ||
+      loadSessionMasterKey(config.personalAccess.masterKeyEnv || 'CONNECTER_SESSION_MASTER_KEY')
+    : null;
+  const userAdapter = personalEnabled
+    ? options.userAdapter ||
+      createWorkPanelUserAdapter({ environments: config.personalAccess.environments })
+    : null;
+  const userHandlers = personalEnabled
+    ? createUserHandlers({ config, database: db(), masterKey, adapter: userAdapter })
+    : null;
 
   const server = http.createServer(async (req, res) => {
+    let personalRequest = false;
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -78,6 +97,38 @@ export function createRelayServer(options = {}) {
       ) {
         const h = handlers.health();
         return send(res, h.status, h.body);
+      }
+
+      personalRequest = pathname.startsWith('/v1/user-');
+      if (personalEnabled && req.method === 'GET' && pathname === '/v1/user-environments') {
+        const h = userHandlers.environments();
+        return send(res, h.status, h.body);
+      }
+      if (personalEnabled && req.method === 'POST' && pathname === '/v1/user-sessions') {
+        assertSecureLoginTransport(req, config.personalAccess);
+        const h = await userHandlers.login(await readJson(req));
+        return send(res, h.status, h.body);
+      }
+      if (personalEnabled && personalRequest) {
+        const identity = authenticateUserRequest(req, { database: db(), masterKey });
+        if (req.method === 'GET' && pathname === '/v1/user-me') {
+          const h = userHandlers.me(identity);
+          return send(res, h.status, h.body);
+        }
+        if (req.method === 'GET' && pathname === '/v1/user-groups') {
+          const h = await userHandlers.groups(identity);
+          return send(res, h.status, h.body);
+        }
+        const groupMatch = /^\/v1\/user-groups\/([^/]+)$/.exec(pathname);
+        if (req.method === 'GET' && groupMatch) {
+          const h = await userHandlers.group(identity, decodeURIComponent(groupMatch[1]));
+          return send(res, h.status, h.body);
+        }
+        if (req.method === 'POST' && pathname === '/v1/user-sessions/current/revoke') {
+          const h = userHandlers.revoke(identity);
+          res.writeHead(h.status);
+          return res.end();
+        }
       }
 
       const auth = authenticateRequest(req, config);
@@ -130,6 +181,10 @@ export function createRelayServer(options = {}) {
 
       return send(res, 404, { error: 'not found', path: pathname });
     } catch (err) {
+      if (personalRequest) {
+        const serialized = serializePersonalError(err);
+        return send(res, serialized.status, serialized.body);
+      }
       return send(res, 500, { error: String(err.message || err) });
     }
   });
