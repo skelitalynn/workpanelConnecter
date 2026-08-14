@@ -49,16 +49,16 @@ try {
   );
   assert.equal(
     database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-    1,
-    'migration must be recorded exactly once'
+    2,
+    'all known migrations must be recorded exactly once'
   );
   closeDb();
 
   database = openDb(dbPath);
   assert.equal(
     database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-    1,
-    'migration must be idempotent'
+    2,
+    'migration set must be idempotent'
   );
   closeDb();
 

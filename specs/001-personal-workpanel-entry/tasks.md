@@ -91,21 +91,21 @@ description: "WorkPet 个人 WorkPanel 入口的依赖排序实施任务"
 
 ### Tests for User Story 2
 
-- [ ] T031 [P] [US2] 在 `scripts/personal-chat-gate.js` 编写历史向前分页、顺序、本人 sender、幂等重试、冲突键、越权发送和上游失败测试
-- [ ] T032 [P] [US2] 在 `apps/workpet/tests/chatState.test.mjs` 增加历史分页合并、消息 ID 去重、离线失败、草稿保留和手动重试测试
-- [ ] T033 [P] [US2] 在 `apps/workpet/tests/markdown.test.mjs` 编写 Markdown、代码块、72 字符气泡摘要、链接点击、禁用原始 HTML、拒绝非 http/https URL 及事件属性净化测试
+- [x] T031 [P] [US2] 在 `scripts/personal-chat-gate.js` 编写历史向前分页、顺序、本人 sender、幂等重试、冲突键、越权发送和上游失败测试
+- [x] T032 [P] [US2] 在 `apps/workpet/tests/chatState.test.mjs` 增加历史分页合并、消息 ID 去重、离线失败、草稿保留和手动重试测试
+- [x] T033 [P] [US2] 在 `apps/workpet/tests/markdown.test.mjs` 编写 Markdown、代码块、72 字符气泡摘要、链接点击、禁用原始 HTML、拒绝非 http/https URL 及事件属性净化测试
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] 在 `src/relay/workpanelUserAdapter.js` 按 T006 映射实现个人身份下的历史分页和发送，sender 只能解析为当前登录用户的群成员
-- [ ] T035 [US2] 在 `src/relay/userMessaging.js` 实现群权限复核、历史 read-through、`clientMessageId` 幂等映射、正文摘要冲突检查和 7 天清理
-- [ ] T036 [US2] 在 `src/relay/userHandlers.js` 实现群消息分页和发送 handlers，统一返回权威 message ID、run IDs 与明确失败状态
-- [ ] T037 [US2] 在 `src/relay/server.js` 挂载 `GET/POST /v1/user-groups/{groupId}/messages` 并限制正文、提及数组和分页参数大小
-- [ ] T038 [P] [US2] 在 `apps/workpet/ui/markdown.js` 使用 `marked` + `DOMPurify` 实现既定标签白名单、禁用原始 HTML、仅允许 http/https 链接及用户主动外链处理，并在 `apps/workpet/package.json` 固定依赖版本
-- [ ] T039 [P] [US2] 在 `apps/workpet/ui/chatState.js` 实现按群消息状态、向前分页、ID 去重、草稿与失败重试模型
-- [ ] T040 [US2] 在 `apps/workpet/ui/connecterApi.js` 增加历史分页和个人消息发送调用，并始终复用同一失败消息的 `clientMessageId`
-- [ ] T041 [US2] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 替换单一对话框为群历史、加载更多、Markdown 消息和失败重试 UI
-- [ ] T042 [US2] 在 `scripts/personal-chat-gate.js` 完成 US2 端到端断言并接入 `package.json` 的 `test:personal-chat`
+- [x] T034 [US2] 在 `src/relay/workpanelUserAdapter.js` 按 T006 映射实现个人身份下的历史分页和发送，sender 只能解析为当前登录用户的群成员
+- [x] T035 [US2] 在 `src/relay/userMessaging.js` 实现群权限复核、历史 read-through、`clientMessageId` 幂等映射、正文摘要冲突检查和 7 天清理
+- [x] T036 [US2] 在 `src/relay/userHandlers.js` 实现群消息分页和发送 handlers，统一返回权威 message ID、run IDs 与明确失败状态
+- [x] T037 [US2] 在 `src/relay/server.js` 挂载 `GET/POST /v1/user-groups/{groupId}/messages` 并限制正文、提及数组和分页参数大小
+- [x] T038 [P] [US2] 在 `apps/workpet/ui/markdown.js` 使用 `marked` + `DOMPurify` 实现既定标签白名单、禁用原始 HTML、仅允许 http/https 链接及用户主动外链处理，并在 `apps/workpet/package.json` 固定依赖版本
+- [x] T039 [P] [US2] 在 `apps/workpet/ui/chatState.js` 实现按群消息状态、向前分页、ID 去重、草稿与失败重试模型
+- [x] T040 [US2] 在 `apps/workpet/ui/connecterApi.js` 增加历史分页和个人消息发送调用，并始终复用同一失败消息的 `clientMessageId`
+- [x] T041 [US2] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 替换单一对话框为群历史、加载更多、Markdown 消息和失败重试 UI
+- [x] T042 [US2] 在 `scripts/personal-chat-gate.js` 完成 US2 端到端断言并接入 `package.json` 的 `test:personal-chat`
 
 **Checkpoint**: WorkPet 可独立完成已有群组的完整文字查看和发送，不需要打开 WorkPanel。
 

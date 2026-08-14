@@ -1,6 +1,8 @@
 import { createConnecterClient, createPersonalConnecterClient } from './connecterApi.js';
 import { createSessionStore } from './sessionStore.js';
 import { createChatState } from './chatState.js';
+import { renderChatMessages } from './chatView.js';
+import { createMarkdownRenderer, handleMarkdownLinkClick } from './markdown.js';
 import { Live2DPet } from './live2dPet.js';
 import {
   PET_SIZE_STEPS,
@@ -27,6 +29,7 @@ const usernameInput = $('usernameInput');
 const passwordInput = $('passwordInput');
 const loginError = $('loginError');
 const groupSelect = $('groupSelect');
+const loadMoreBtn = $('loadMoreBtn');
 
 const PANEL_SIZE = { width: 440, height: 680 };
 const PET_SCALE_STORAGE_KEY = 'workpet.petScale';
@@ -44,6 +47,8 @@ let panelOpen = false;
 let sending = false;
 let petScale = 1;
 const runPolls = {};
+const groupDetails = new Map();
+const markdown = createMarkdownRenderer({ window });
 
 const pet = new Live2DPet({
   canvas: $('live2dCanvas'),
@@ -147,7 +152,9 @@ async function loadConfig() {
 function applyConfig(value) {
   cfg = value || {};
   $('petName').textContent = cfg.petName || 'WorkPet';
-  titleEl.textContent = cfg.group || cfg.env || '本地桌宠';
+  titleEl.textContent = cfg.legacyMode === true
+    ? (cfg.group || cfg.env || 'WorkPanel')
+    : 'WorkPanel';
   if (cfg.connecterBaseUrl) {
     personalClient = createPersonalConnecterClient(cfg);
     sessionStore = createSessionStore();
@@ -229,9 +236,102 @@ async function loadPersonalGroups() {
 
 async function openPersonalGroup(groupId) {
   const detail = await personalClient.group(groupId);
+  return showPersonalGroup(groupId, detail);
+}
+
+async function showPersonalGroup(groupId, detail) {
+  groupDetails.set(groupId, detail);
   titleEl.textContent = detail.name || groupId;
+  input.value = chatState.draftFor(groupId);
   msgList.replaceChildren();
-  addMsg(`已进入 ${detail.name || groupId}`, 'sys', `${detail.members?.length || 0} 位成员`);
+  addMsg('正在加载消息…', 'sys');
+  await loadPersonalMessages(groupId);
+}
+
+function selectedPersonalGroupId() {
+  return chatState?.snapshot().selectedGroupId || null;
+}
+
+function renderPersonalMessages(groupId, { preserveTop = false, previousHeight = 0 } = {}) {
+  if (selectedPersonalGroupId() !== groupId) return;
+  const detail = groupDetails.get(groupId);
+  const selfMemberId = detail?.members?.find((member) => member.self)?.id || null;
+  renderChatMessages({
+    document,
+    container: msgList,
+    messages: chatState.messagesFor(groupId),
+    markdown,
+    currentMemberId: selfMemberId,
+    onRetry: retryPersonalMessage,
+  });
+  if (!msgList.children.length) addMsg('这个群还没有消息。', 'sys');
+  const page = chatState.pageFor(groupId);
+  loadMoreBtn.classList.toggle('is-hidden', !page.hasMore);
+  loadMoreBtn.disabled = false;
+  if (preserveTop) msgList.scrollTop = msgList.scrollHeight - previousHeight;
+  else msgList.scrollTop = msgList.scrollHeight;
+}
+
+async function loadPersonalMessages(groupId, older = false) {
+  const page = chatState.pageFor(groupId);
+  if (older && !page.hasMore) return;
+  const previousHeight = msgList.scrollHeight;
+  loadMoreBtn.disabled = true;
+  try {
+    const response = await personalClient.messages(groupId, {
+      before: older ? page.previousCursor : undefined,
+      limit: 50,
+    });
+    chatState.mergeMessages(groupId, response.messages || [], response);
+    renderPersonalMessages(groupId, { preserveTop: older, previousHeight });
+  } catch (error) {
+    loadMoreBtn.disabled = false;
+    addMsg(`加载消息失败：${error.message}`, 'err');
+  }
+}
+
+async function sendPersonalRequest(groupId, outgoing) {
+  sending = true;
+  sendBtn.disabled = true;
+  setPetState('thinking');
+  renderPersonalMessages(groupId);
+  try {
+    const result = await personalClient.sendMessage(groupId, outgoing);
+    chatState.markSendAccepted(groupId, outgoing.clientMessageId, result);
+    if (selectedPersonalGroupId() === groupId) {
+      chatState.setDraft(groupId, '');
+      input.value = '';
+    }
+    setPetState('idle');
+  } catch (error) {
+    chatState.markSendFailed(groupId, outgoing.clientMessageId, error.message);
+    showBubble('消息没有送达，可在消息旁手动重试。');
+    setPetState('error');
+  } finally {
+    renderPersonalMessages(groupId);
+    sending = false;
+    sendBtn.disabled = false;
+  }
+}
+
+async function retryPersonalMessage(clientMessageId) {
+  if (sending) return;
+  const groupId = selectedPersonalGroupId();
+  if (!groupId) return;
+  const outgoing = chatState.retryFailed(groupId, clientMessageId);
+  await sendPersonalRequest(groupId, outgoing);
+}
+
+async function sendPersonal(text) {
+  const groupId = selectedPersonalGroupId();
+  if (!groupId) return;
+  chatState.setDraft(groupId, text);
+  const outgoing = chatState.beginSend(groupId, {
+    clientMessageId: `workpet-${crypto.randomUUID()}`,
+    content: text,
+    mentionMemberIds: [],
+  });
+  await sendPersonalRequest(groupId, outgoing);
 }
 
 async function restorePersonalSession() {
@@ -308,9 +408,7 @@ async function send() {
   const text = input.value.trim();
   if (!text || sending) return;
   if (personalClient && currentUser) {
-    addMsg('文字聊天接口将在下一阶段接入。', 'sys');
-    input.value = '';
-    return;
+    return sendPersonal(text);
   }
   if (!client) {
     addMsg('请先配置 connecterBaseUrl 和 token。', 'err');
@@ -433,6 +531,19 @@ async function init() {
   $('loginForm').addEventListener('submit', loginPersonal);
   $('logoutBtn').addEventListener('click', logoutPersonal);
   groupSelect.addEventListener('change', selectPersonalGroup);
+  loadMoreBtn.addEventListener('click', () => {
+    const groupId = selectedPersonalGroupId();
+    if (groupId) loadPersonalMessages(groupId, true);
+  });
+  input.addEventListener('input', () => {
+    const groupId = selectedPersonalGroupId();
+    if (groupId && chatState) chatState.setDraft(groupId, input.value);
+  });
+  msgList.addEventListener('click', (event) => {
+    handleMarkdownLinkClick(event, (url) => {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  });
   document.addEventListener('keydown', (event) => {
     if (!event.ctrlKey || panelOpen) return;
     if (event.key === '+' || event.key === '=') {

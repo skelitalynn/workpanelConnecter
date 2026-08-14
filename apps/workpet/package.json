@@ -10,16 +10,19 @@
     "dev:ui": "vite --host 127.0.0.1 --port 1420",
     "build:ui": "vite build",
     "build": "tauri build",
-    "test:ui": "node tests/petConfig.test.mjs && node tests/sessionStore.test.mjs && node tests/chatState.test.mjs && node tests/connecterApi.test.mjs",
+    "test:ui": "node tests/petConfig.test.mjs && node tests/sessionStore.test.mjs && node tests/chatState.test.mjs && node tests/connecterApi.test.mjs && node tests/markdown.test.mjs && node tests/chatView.test.mjs",
     "test:workpet": "node ../../scripts/workpet-gate.js"
   },
   "dependencies": {
+    "dompurify": "3.4.12",
     "live2dcubismcore": "1.0.2",
+    "marked": "18.0.7",
     "pixi-live2d-display": "0.4.0",
     "pixi.js": "6.5.10"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.11.4",
+    "jsdom": "30.0.1",
     "vite": "8.2.1"
   }
 }

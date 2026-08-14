@@ -8,7 +8,7 @@ function requiredString(value, field, min = 1, max = 1000) {
   return value;
 }
 
-export function createUserHandlers({ config, database, masterKey, adapter }) {
+export function createUserHandlers({ config, database, masterKey, adapter, messaging }) {
   const personal = config.personalAccess || {};
 
   function environments() {
@@ -90,9 +90,45 @@ export function createUserHandlers({ config, database, masterKey, adapter }) {
           displayName: member.displayName,
           kind: member.kind,
           active: member.isActive === true,
+          self:
+            member.kind === 'user' &&
+            String(member.authUserId || member.auth_user_id || '') === String(identity.wpUserId),
         })),
       },
     };
+  }
+
+  async function messages(identity, groupId, query) {
+    const result = await messaging.listMessages(identity, groupId, query);
+    return { status: 200, body: result };
+  }
+
+  async function sendMessage(identity, groupId, body) {
+    const allowed = new Set(['clientMessageId', 'content', 'mentionMemberIds']);
+    if (!body || Object.keys(body).some((key) => !allowed.has(key))) {
+      throw new PersonalApiError('BAD_REQUEST', 'Unexpected message field');
+    }
+    const clientMessageId = requiredString(
+      body.clientMessageId,
+      'clientMessageId',
+      16,
+      200
+    );
+    const content = requiredString(body.content, 'content', 1, 20000);
+    if (
+      !Array.isArray(body.mentionMemberIds) ||
+      body.mentionMemberIds.length > 50 ||
+      body.mentionMemberIds.some((id) => typeof id !== 'string') ||
+      new Set(body.mentionMemberIds).size !== body.mentionMemberIds.length
+    ) {
+      throw new PersonalApiError('BAD_REQUEST', 'Invalid mention members');
+    }
+    const result = await messaging.sendMessage(identity, groupId, {
+      clientMessageId,
+      content,
+      mentionMemberIds: body.mentionMemberIds,
+    });
+    return { status: result.idempotent ? 200 : 201, body: result };
   }
 
   function revoke(identity) {
@@ -100,5 +136,14 @@ export function createUserHandlers({ config, database, masterKey, adapter }) {
     return { status: 204, body: null };
   }
 
-  return { environments, login, me, groups, group, revoke };
+  return {
+    environments,
+    login,
+    me,
+    groups,
+    group,
+    messages,
+    sendMessage,
+    revoke,
+  };
 }

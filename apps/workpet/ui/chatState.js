@@ -1,8 +1,15 @@
-export function createChatState({ storage = globalThis.localStorage, environmentId }) {
+export function createChatState({
+  storage = globalThis.localStorage,
+  environmentId,
+  now = () => new Date(),
+}) {
   if (!['8080', '8081'].includes(environmentId)) throw new Error('invalid environment');
   const lastGroupKey = `workpet.lastGroup.${environmentId}`;
   let groups = [];
   let selectedGroupId = storage.getItem(lastGroupKey);
+  const messagesByGroup = new Map();
+  const pagesByGroup = new Map();
+  const draftsByGroup = new Map();
 
   function snapshot() {
     return { groups: groups.map((group) => ({ ...group })), selectedGroupId };
@@ -31,5 +38,112 @@ export function createChatState({ storage = globalThis.localStorage, environment
     return snapshot();
   }
 
-  return { snapshot, updateGroups, selectGroup };
+  function mergeMessages(groupId, incoming, page = {}) {
+    const current = messagesByGroup.get(groupId) || new Map();
+    for (const message of incoming || []) {
+      if (message?.id && !current.has(message.id)) current.set(message.id, { ...message });
+    }
+    messagesByGroup.set(groupId, current);
+    pagesByGroup.set(groupId, {
+      previousCursor: page.previousCursor ?? null,
+      hasMore: page.hasMore === true,
+    });
+    return messagesFor(groupId);
+  }
+
+  function messagesFor(groupId) {
+    return [...(messagesByGroup.get(groupId)?.values() || [])]
+      .sort(
+        (left, right) =>
+          String(left.createdAt || '').localeCompare(String(right.createdAt || '')) ||
+          String(left.id).localeCompare(String(right.id))
+      )
+      .map((message) => ({ ...message }));
+  }
+
+  function pageFor(groupId) {
+    return { ...(pagesByGroup.get(groupId) || { previousCursor: null, hasMore: false }) };
+  }
+
+  function setDraft(groupId, value) {
+    draftsByGroup.set(groupId, String(value || ''));
+  }
+
+  function draftFor(groupId) {
+    return draftsByGroup.get(groupId) || '';
+  }
+
+  function beginSend(groupId, outgoing) {
+    const request = {
+      clientMessageId: String(outgoing.clientMessageId),
+      content: String(outgoing.content),
+      mentionMemberIds: [...(outgoing.mentionMemberIds || [])],
+    };
+    const current = messagesByGroup.get(groupId) || new Map();
+    current.set(`local:${request.clientMessageId}`, {
+      id: `local:${request.clientMessageId}`,
+      groupId,
+      ...request,
+      createdAt: now().toISOString(),
+      sendStatus: 'sending',
+    });
+    messagesByGroup.set(groupId, current);
+    return { ...request, mentionMemberIds: [...request.mentionMemberIds] };
+  }
+
+  function outgoingMessage(groupId, clientMessageId) {
+    return messagesByGroup.get(groupId)?.get(`local:${clientMessageId}`) || null;
+  }
+
+  function markSendFailed(groupId, clientMessageId, error) {
+    const message = outgoingMessage(groupId, clientMessageId);
+    if (!message) throw new Error('outgoing message not found');
+    message.sendStatus = 'failed';
+    message.error = String(error || 'send failed');
+  }
+
+  function markSendAccepted(groupId, clientMessageId, result) {
+    const current = messagesByGroup.get(groupId);
+    const localId = `local:${clientMessageId}`;
+    const message = current?.get(localId);
+    if (!message) throw new Error('outgoing message not found');
+    const messageId = String(result?.messageId || '');
+    if (!messageId) throw new Error('authoritative message id required');
+    current.delete(localId);
+    current.set(messageId, {
+      ...message,
+      id: messageId,
+      sendStatus: 'accepted',
+      runIds: [...(result.runIds || [])],
+    });
+  }
+
+  function retryFailed(groupId, clientMessageId) {
+    const message = outgoingMessage(groupId, clientMessageId);
+    if (!message || message.sendStatus !== 'failed') {
+      throw new Error('failed message not found');
+    }
+    message.sendStatus = 'sending';
+    delete message.error;
+    return {
+      clientMessageId: message.clientMessageId,
+      content: message.content,
+      mentionMemberIds: [...message.mentionMemberIds],
+    };
+  }
+
+  return {
+    snapshot,
+    updateGroups,
+    selectGroup,
+    mergeMessages,
+    messagesFor,
+    pageFor,
+    setDraft,
+    draftFor,
+    beginSend,
+    markSendFailed,
+    markSendAccepted,
+    retryFailed,
+  };
 }

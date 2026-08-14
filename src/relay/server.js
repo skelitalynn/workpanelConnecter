@@ -13,6 +13,7 @@ import { createUserHandlers } from './userHandlers.js';
 import { authenticateUserRequest } from './userAuth.js';
 import { assertSecureLoginTransport } from './transportGuard.js';
 import { serializePersonalError } from './errors.js';
+import { createUserMessaging } from './userMessaging.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '../..');
@@ -82,7 +83,13 @@ export function createRelayServer(options = {}) {
       createWorkPanelUserAdapter({ environments: config.personalAccess.environments })
     : null;
   const userHandlers = personalEnabled
-    ? createUserHandlers({ config, database: db(), masterKey, adapter: userAdapter })
+    ? createUserHandlers({
+        config,
+        database: db(),
+        masterKey,
+        adapter: userAdapter,
+        messaging: createUserMessaging({ database: db(), adapter: userAdapter }),
+      })
     : null;
 
   const server = http.createServer(async (req, res) => {
@@ -117,6 +124,26 @@ export function createRelayServer(options = {}) {
         }
         if (req.method === 'GET' && pathname === '/v1/user-groups') {
           const h = await userHandlers.groups(identity);
+          return send(res, h.status, h.body);
+        }
+        const messagesMatch = /^\/v1\/user-groups\/([^/]+)\/messages$/.exec(pathname);
+        if (req.method === 'GET' && messagesMatch) {
+          const h = await userHandlers.messages(
+            identity,
+            decodeURIComponent(messagesMatch[1]),
+            {
+              before: url.searchParams.get('before') || null,
+              limit: url.searchParams.get('limit') || 50,
+            }
+          );
+          return send(res, h.status, h.body);
+        }
+        if (req.method === 'POST' && messagesMatch) {
+          const h = await userHandlers.sendMessage(
+            identity,
+            decodeURIComponent(messagesMatch[1]),
+            await readJson(req)
+          );
           return send(res, h.status, h.body);
         }
         const groupMatch = /^\/v1\/user-groups\/([^/]+)$/.exec(pathname);

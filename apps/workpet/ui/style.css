@@ -402,6 +402,20 @@ button { -webkit-app-region: no-drag; }
 
 .group-picker { padding: 0 14px 8px; }
 
+.load-more {
+  align-self: center;
+  margin: 0 0 4px;
+  padding: 4px 10px;
+  border: 1px solid rgba(124, 231, 255, 0.2);
+  border-radius: 999px;
+  color: var(--cyan);
+  background: rgba(124, 231, 255, 0.06);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.load-more:disabled { opacity: 0.45; cursor: wait; }
+
 .msg-list {
   min-height: 0;
   padding: 13px 14px;
@@ -447,6 +461,45 @@ button { -webkit-app-region: no-drag; }
   margin-top: 4px;
   color: rgba(211, 223, 248, 0.48);
   font-size: 9px;
+}
+
+.msg .sender {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--cyan);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.msg.mine .sender { color: rgba(255, 255, 255, 0.7); }
+.msg.failed { border-color: rgba(255, 113, 139, 0.35); }
+.msg.sending { opacity: 0.72; }
+
+.message-content { white-space: normal; }
+.message-content > :first-child { margin-top: 0; }
+.message-content > :last-child { margin-bottom: 0; }
+.message-content p { margin: 0 0 7px; }
+.message-content pre {
+  max-width: 100%;
+  margin: 7px 0;
+  padding: 8px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: rgba(2, 6, 18, 0.52);
+  font-size: 10px;
+}
+.message-content code { user-select: text; }
+.message-content a { color: var(--cyan); }
+
+.retry-btn {
+  margin-top: 6px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 113, 139, 0.35);
+  border-radius: 999px;
+  color: #ffb7c4;
+  background: rgba(255, 113, 139, 0.08);
+  font-size: 9px;
+  cursor: pointer;
 }
 
 .panel-foot {

@@ -27,6 +27,14 @@ await client.me();
 await client.groups();
 await client.group('group/with slash');
 await client.revoke();
+await client.messages('group-alpha', { before: 'opaque cursor', limit: 25 });
+const outgoing = {
+  clientMessageId: 'client-message-retry-0001',
+  content: 'retry me',
+  mentionMemberIds: [],
+};
+await client.sendMessage('group-alpha', outgoing);
+await client.sendMessage('group-alpha', outgoing);
 
 assert.equal(requests[0].url, 'https://www.coffeecookie.online/v1/user-environments');
 assert.equal(requests[0].options.headers.Authorization, undefined);
@@ -34,4 +42,11 @@ assert.equal(JSON.parse(requests[1].options.body).environmentId, '8080');
 assert.equal(requests[2].options.headers.Authorization, 'Bearer fixture-user-session-token');
 assert.ok(requests[4].url.endsWith('/v1/user-groups/group%2Fwith%20slash'));
 assert.equal(requests[5].options.method, 'POST');
+assert.ok(
+  requests[6].url.endsWith(
+    '/v1/user-groups/group-alpha/messages?before=opaque+cursor&limit=25'
+  )
+);
+assert.deepEqual(JSON.parse(requests[7].options.body), outgoing);
+assert.deepEqual(JSON.parse(requests[8].options.body), outgoing);
 console.log('WORKPET_CONNECTER_API_OK');

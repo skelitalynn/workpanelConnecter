@@ -91,6 +91,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
   let runs = new Map();
   let dedup = new Map();
   let sequence = 0;
+  let nextMessageFailure = null;
 
   function hasAccess(userId, groupId) {
     return permissions.get(userId)?.has(groupId) === true;
@@ -189,6 +190,11 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
             member.authUserId === user.id
         );
         if (!sender) return json(res, 403, { error: 'invalid sender' });
+        if (nextMessageFailure) {
+          const status = nextMessageFailure;
+          nextMessageFailure = null;
+          return json(res, status, { error: 'fixture upstream failure' });
+        }
         const dedupKey = body.clientMessageId ? `${user.id}:${body.clientMessageId}` : null;
         if (dedupKey && dedup.has(dedupKey)) return json(res, 200, dedup.get(dedupKey));
 
@@ -235,6 +241,9 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
     revokeGroup(userId, groupId) {
       permissions.get(userId)?.delete(groupId);
     },
+    failNextMessage(status = 503) {
+      nextMessageFailure = status;
+    },
     reset() {
       permissions = initialPermissions();
       messages = initialMessages();
@@ -242,6 +251,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
       runs = new Map();
       dedup = new Map();
       sequence = 0;
+      nextMessageFailure = null;
     },
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };

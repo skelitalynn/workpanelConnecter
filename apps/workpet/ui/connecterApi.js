@@ -133,6 +133,19 @@ export function createPersonalConnecterClient(cfg) {
     me: () => request('/v1/user-me'),
     groups: () => request('/v1/user-groups'),
     group: (groupId) => request(`/v1/user-groups/${encodeURIComponent(groupId)}`),
+    messages: (groupId, { before, limit = 50 } = {}) => {
+      const query = new URLSearchParams();
+      if (before) query.set('before', before);
+      query.set('limit', String(limit));
+      return request(
+        `/v1/user-groups/${encodeURIComponent(groupId)}/messages?${query.toString()}`
+      );
+    },
+    sendMessage: (groupId, outgoing) =>
+      request(`/v1/user-groups/${encodeURIComponent(groupId)}/messages`, {
+        method: 'POST',
+        body: JSON.stringify(outgoing),
+      }),
     revoke: () => request('/v1/user-sessions/current/revoke', { method: 'POST' }),
   };
 }
