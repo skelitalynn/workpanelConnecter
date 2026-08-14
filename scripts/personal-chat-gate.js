@@ -72,14 +72,8 @@ try {
 
   const groupDetail = await api(baseUrl, '/v1/user-groups/group-alpha', { token });
   assert.equal(groupDetail.status, 200);
-  assert.equal(
-    groupDetail.body.members.find((member) => member.id === 'member-alice')?.self,
-    true
-  );
-  assert.equal(
-    groupDetail.body.members.find((member) => member.id === 'member-carol')?.self,
-    false
-  );
+  assert.equal(groupDetail.body.currentMemberId, 'member-alice');
+  assert.equal(groupDetail.body.members.some((member) => 'self' in member), false);
 
   const latest = await api(baseUrl, '/v1/user-groups/group-alpha/messages?limit=10', {
     token,

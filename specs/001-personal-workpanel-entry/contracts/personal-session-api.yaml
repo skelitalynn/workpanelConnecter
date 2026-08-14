@@ -350,10 +350,11 @@ components:
     GroupDetail:
       type: object
       additionalProperties: false
-      required: [id, name, members]
+      required: [id, name, currentMemberId, members]
       properties:
         id: { type: string }
         name: { type: string }
+        currentMemberId: { type: string }
         members:
           type: array
           items: { $ref: '#/components/schemas/GroupMember' }

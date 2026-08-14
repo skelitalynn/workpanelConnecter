@@ -255,13 +255,12 @@ function selectedPersonalGroupId() {
 function renderPersonalMessages(groupId, { preserveTop = false, previousHeight = 0 } = {}) {
   if (selectedPersonalGroupId() !== groupId) return;
   const detail = groupDetails.get(groupId);
-  const selfMemberId = detail?.members?.find((member) => member.self)?.id || null;
   renderChatMessages({
     document,
     container: msgList,
     messages: chatState.messagesFor(groupId),
     markdown,
-    currentMemberId: selfMemberId,
+    currentMemberId: detail?.currentMemberId || null,
     onRetry: retryPersonalMessage,
   });
   if (!msgList.children.length) addMsg('这个群还没有消息。', 'sys');

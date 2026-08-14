@@ -80,19 +80,24 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
 
   async function group(identity, groupId) {
     const state = await adapter.getAuthorizedGroup(identity, groupId);
+    const currentMember = (state.members || []).find(
+      (member) =>
+        member.kind === 'user' &&
+        member.isActive === true &&
+        String(member.authUserId || member.auth_user_id || '') === String(identity.wpUserId)
+    );
+    if (!currentMember) throw new PersonalApiError('GROUP_FORBIDDEN');
     return {
       status: 200,
       body: {
         id: state.group?.id || groupId,
         name: state.group?.name || '',
+        currentMemberId: currentMember.id,
         members: (state.members || []).map((member) => ({
           id: member.id,
           displayName: member.displayName,
           kind: member.kind,
           active: member.isActive === true,
-          self:
-            member.kind === 'user' &&
-            String(member.authUserId || member.auth_user_id || '') === String(identity.wpUserId),
         })),
       },
     };
