@@ -81,6 +81,13 @@ function tokenUser(req) {
   return USERS.find((user) => token === `fixture-token-${user.id}`) || null;
 }
 
+function timestampValue(value) {
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) return numeric;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port = 0 } = {}) {
   let permissions = initialPermissions();
   let messages = initialMessages();
@@ -160,11 +167,19 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
         if (!beforeCreatedAt || !beforeId) return json(res, 400, { error: 'cursor required' });
         const eligible = (messages.get(groupId) || []).filter(
           (message) =>
-            message.createdAt < beforeCreatedAt ||
-            (message.createdAt === beforeCreatedAt && message.id < beforeId)
+            timestampValue(message.createdAt) < timestampValue(beforeCreatedAt) ||
+            (timestampValue(message.createdAt) === timestampValue(beforeCreatedAt) &&
+              message.id < beforeId)
         );
         const page = eligible.slice(-limit);
         return json(res, 200, { messages: page, hasMore: eligible.length > page.length });
+      }
+
+      const membersMatch = /^\/api\/groups\/([^/]+)\/members$/.exec(pathname);
+      if (req.method === 'GET' && membersMatch) {
+        const groupId = decodeURIComponent(membersMatch[1]);
+        if (!hasAccess(user.id, groupId)) return json(res, 403, { error: 'forbidden' });
+        return json(res, 200, MEMBERS[groupId] || []);
       }
 
       const readMatch = /^\/api\/groups\/([^/]+)\/read$/.exec(pathname);
@@ -260,6 +275,29 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
     },
     getLastMessageRequest() {
       return lastMessageRequest ? structuredClone(lastMessageRequest) : null;
+    },
+    pushMessage(groupId, senderMemberId, content, options = {}) {
+      sequence += 1;
+      const message = {
+        id: options.id || `fixture-pushed-message-${sequence}`,
+        groupId,
+        senderMemberId,
+        content: String(content || ''),
+        status: 'sent',
+        createdAt:
+          options.createdAt || new Date(Date.UTC(2026, 0, 3, 0, sequence)).toISOString(),
+        parentRunId: options.parentRunId || null,
+        hasThinking: false,
+        hasArtifact: false,
+      };
+      messages.get(groupId)?.push(message);
+      const sender = (MEMBERS[groupId] || []).find((member) => member.id === senderMemberId);
+      for (const [userId, allowed] of permissions) {
+        if (!allowed.has(groupId) || sender?.authUserId === userId) continue;
+        const key = `${userId}:${groupId}`;
+        unread.set(key, (unread.get(key) || 0) + 1);
+      }
+      return structuredClone(message);
     },
     reset() {
       permissions = initialPermissions();

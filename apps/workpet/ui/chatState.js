@@ -5,11 +5,14 @@ export function createChatState({
 }) {
   if (!['8080', '8081'].includes(environmentId)) throw new Error('invalid environment');
   const lastGroupKey = `workpet.lastGroup.${environmentId}`;
+  const syncCursorKey = `workpet.syncCursor.${environmentId}`;
   let groups = [];
   let selectedGroupId = storage.getItem(lastGroupKey);
+  let currentSyncCursor = storage.getItem(syncCursorKey);
   const messagesByGroup = new Map();
   const pagesByGroup = new Map();
   const draftsByGroup = new Map();
+  const lastReadByGroup = new Map();
 
   function snapshot() {
     return { groups: groups.map((group) => ({ ...group })), selectedGroupId };
@@ -132,6 +135,44 @@ export function createChatState({
     };
   }
 
+  function applySync(events, nextCursor) {
+    for (const event of events || []) {
+      if (event?.type === 'message.created' && event.message?.id && event.message?.groupId) {
+        const current = messagesByGroup.get(event.message.groupId) || new Map();
+        if (!current.has(event.message.id)) current.set(event.message.id, { ...event.message });
+        messagesByGroup.set(event.message.groupId, current);
+      } else if (event?.type === 'group.unread') {
+        groups = groups.map((group) =>
+          group.id === event.groupId
+            ? { ...group, unreadCount: Math.max(0, Number(event.unreadCount) || 0) }
+            : group
+        );
+      } else if (event?.type === 'group.read') {
+        groups = groups.map((group) =>
+          group.id === event.groupId ? { ...group, unreadCount: 0 } : group
+        );
+        lastReadByGroup.set(event.groupId, event.throughMessageId || null);
+      }
+    }
+    if (nextCursor) {
+      currentSyncCursor = String(nextCursor);
+      storage.setItem(syncCursorKey, currentSyncCursor);
+    }
+    return snapshot();
+  }
+
+  function syncCursor() {
+    return currentSyncCursor;
+  }
+
+  function totalUnread() {
+    return groups.reduce((total, group) => total + Math.max(0, Number(group.unreadCount) || 0), 0);
+  }
+
+  function lastReadMessageId(groupId) {
+    return lastReadByGroup.get(groupId) || null;
+  }
+
   return {
     snapshot,
     updateGroups,
@@ -145,5 +186,9 @@ export function createChatState({
     markSendFailed,
     markSendAccepted,
     retryFailed,
+    applySync,
+    syncCursor,
+    totalUnread,
+    lastReadMessageId,
   };
 }

@@ -382,6 +382,7 @@ components:
         runIds:
           type: array
           items: { type: string }
+        isOwn: { type: boolean }
     SendResult:
       type: object
       additionalProperties: false

@@ -165,6 +165,54 @@ export function createWorkPanelUserAdapter({ environments, http, eventSource } =
     );
   }
 
+  async function listGroupMembers(identity, groupId) {
+    const members = await request(
+      identity,
+      `/api/groups/${encodeURIComponent(groupId)}/members`
+    );
+    if (!Array.isArray(members)) throw new PersonalApiError('UPSTREAM_UNAVAILABLE');
+    return members;
+  }
+
+  async function listRecentMessages(identity, groupId, limit = 50) {
+    return listMessages(
+      identity,
+      groupId,
+      { createdAt: Number.MAX_SAFE_INTEGER, id: '\uffff' },
+      limit
+    );
+  }
+
+  function compareMessagePosition(left, right) {
+    const leftTime = Number(left.createdAt);
+    const rightTime = Number(right.createdAt);
+    const timeOrder = Number.isFinite(leftTime) && Number.isFinite(rightTime)
+      ? leftTime - rightTime
+      : String(left.createdAt).localeCompare(String(right.createdAt));
+    return timeOrder || String(left.id).localeCompare(String(right.id));
+  }
+
+  async function listMessagesAfter(identity, groupId, after, limit = 200) {
+    let before = { createdAt: Number.MAX_SAFE_INTEGER, id: '\uffff' };
+    let collected = [];
+    for (let pageNumber = 0; pageNumber < 20 && collected.length < limit; pageNumber += 1) {
+      const page = await listMessages(identity, groupId, before, Math.min(limit, 200));
+      const pageMessages = Array.isArray(page.messages) ? page.messages : [];
+      const newer = pageMessages.filter((message) => {
+        if (!after) return true;
+        return compareMessagePosition(message, after) > 0;
+      });
+      collected = [...newer, ...collected];
+      const reachedCursor = after && pageMessages.some(
+        (message) => compareMessagePosition(message, after) <= 0
+      );
+      if (!page.hasMore || reachedCursor || !pageMessages.length) break;
+      const oldest = pageMessages[0];
+      before = { createdAt: oldest.createdAt, id: oldest.id };
+    }
+    return collected.slice(-limit);
+  }
+
   async function sendMessage(identity, groupId, content, mentionMemberIds = []) {
     const state = await getAuthorizedGroup(identity, groupId);
     const sender = (state?.members || []).find(
@@ -223,6 +271,9 @@ export function createWorkPanelUserAdapter({ environments, http, eventSource } =
     listAuthorizedGroups,
     getAuthorizedGroup,
     listMessages,
+    listGroupMembers,
+    listRecentMessages,
+    listMessagesAfter,
     sendMessage,
     markRead,
     syncEvents,

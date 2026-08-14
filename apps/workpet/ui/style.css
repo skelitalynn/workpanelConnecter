@@ -122,6 +122,7 @@ button { -webkit-app-region: no-drag; }
 }
 
 .icon-btn {
+  position: relative;
   width: 30px;
   height: 30px;
   display: grid;
@@ -133,6 +134,52 @@ button { -webkit-app-region: no-drag; }
   cursor: pointer;
   transition: transform 160ms ease, background 160ms ease;
 }
+
+.unread-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--danger);
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 145px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-strong);
+  box-shadow: 0 14px 36px rgba(1, 5, 15, 0.5);
+}
+
+.context-menu button,
+.privacy-menu-item {
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #e9effd;
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.context-menu button:hover,
+.privacy-menu-item:hover { background: rgba(124, 231, 255, 0.1); }
 
 .icon-btn:hover {
   transform: translateY(-1px);
@@ -246,6 +293,7 @@ button { -webkit-app-region: no-drag; }
   font-size: 12px;
   line-height: 1.45;
   animation: bubble-in 220ms ease-out;
+  cursor: pointer;
 }
 
 .chat-fab {

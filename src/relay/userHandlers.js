@@ -141,6 +141,26 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     return { status: 200, body: result };
   }
 
+  async function sync(identity, query) {
+    const result = await messaging.sync(identity, query);
+    return { status: 200, body: result };
+  }
+
+  async function markRead(identity, groupId, body) {
+    const allowed = new Set(['throughMessageId']);
+    if (!body || Object.keys(body).some((key) => !allowed.has(key))) {
+      throw new PersonalApiError('BAD_REQUEST', 'Unexpected read field');
+    }
+    const throughMessageId = requiredString(
+      body.throughMessageId,
+      'throughMessageId',
+      1,
+      200
+    );
+    await messaging.markRead(identity, groupId, throughMessageId);
+    return { status: 204, body: null };
+  }
+
   function revoke(identity) {
     revokeUserSession(database, identity.sessionId);
     return { status: 204, body: null };
@@ -155,6 +175,8 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     messages,
     sendMessage,
     agentRun,
+    sync,
+    markRead,
     revoke,
   };
 }

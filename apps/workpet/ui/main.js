@@ -4,6 +4,7 @@ import { createChatState } from './chatState.js';
 import { renderChatMessages } from './chatView.js';
 import { createMarkdownRenderer, handleMarkdownLinkClick } from './markdown.js';
 import { createMentionComposer } from './mentions.js';
+import { createNotificationCenter } from './notifications.js';
 import { Live2DPet } from './live2dPet.js';
 import {
   PET_SIZE_STEPS,
@@ -34,6 +35,9 @@ const loadMoreBtn = $('loadMoreBtn');
 const mentionPicker = $('mentionPicker');
 const mentionChips = $('mentionChips');
 const runStatusList = $('runStatusList');
+const unreadBadge = $('unreadBadge');
+const contextMenu = $('contextMenu');
+const privacyToggle = $('privacyToggle');
 
 const PANEL_SIZE = { width: 440, height: 680 };
 const PET_SCALE_STORAGE_KEY = 'workpet.petScale';
@@ -42,11 +46,15 @@ let client = null;
 let personalClient = null;
 let sessionStore = null;
 let chatState = null;
+let notificationCenter = null;
 let currentUser = null;
 let cfg = {};
 let cursor = 0;
 let pollTimer = null;
+let personalSyncTimer = null;
+let personalSyncBusy = false;
 let bubbleTimer = null;
+let bubbleTargetGroupId = null;
 let panelOpen = false;
 let sending = false;
 let petScale = 1;
@@ -116,9 +124,9 @@ function setPetState(state) {
   pet.setState(next);
 }
 
-function showBubble(text, duration = 3600) {
+function showBubble(text, duration = 3600, truncate = true) {
   if (!text) return;
-  speechBubble.textContent = text.length > 72 ? `${text.slice(0, 72)}…` : text;
+  speechBubble.textContent = truncate && text.length > 72 ? `${text.slice(0, 72)}…` : text;
   speechBubble.classList.remove('is-hidden');
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => speechBubble.classList.add('is-hidden'), duration);
@@ -163,7 +171,10 @@ function applyConfig(value) {
     ? (cfg.group || cfg.env || 'WorkPanel')
     : 'WorkPanel';
   if (cfg.connecterBaseUrl) {
-    personalClient = createPersonalConnecterClient(cfg);
+    personalClient = createPersonalConnecterClient({
+      ...cfg,
+      onSessionInvalid: () => void handleSessionInvalid(),
+    });
     sessionStore = createSessionStore();
   }
   if (cfg.legacyMode === true && cfg.connecterBaseUrl && cfg.token) {
@@ -203,6 +214,7 @@ async function checkConnection() {
 }
 
 function showLogin(error = '') {
+  stopPersonalSync();
   currentUser = null;
   loginView.classList.remove('is-hidden');
   chatView.classList.add('is-hidden');
@@ -221,9 +233,7 @@ function showAccount(user) {
   connectionBadge.classList.add('online');
 }
 
-async function loadPersonalGroups() {
-  const response = await personalClient.groups();
-  const snapshot = chatState.updateGroups(response.groups || []);
+function renderGroupOptions(snapshot = chatState.snapshot()) {
   groupSelect.replaceChildren();
   for (const group of snapshot.groups) {
     const option = document.createElement('option');
@@ -231,14 +241,89 @@ async function loadPersonalGroups() {
     option.textContent = group.unreadCount ? `${group.name} (${group.unreadCount})` : group.name;
     groupSelect.appendChild(option);
   }
+  if (snapshot.selectedGroupId) groupSelect.value = snapshot.selectedGroupId;
+  unreadBadge.textContent = String(chatState.totalUnread());
+  unreadBadge.classList.toggle('is-hidden', chatState.totalUnread() === 0);
+}
+
+async function loadPersonalGroups({ openSelected = true } = {}) {
+  const response = await personalClient.groups();
+  const snapshot = chatState.updateGroups(response.groups || []);
+  renderGroupOptions(snapshot);
   if (snapshot.selectedGroupId) {
-    groupSelect.value = snapshot.selectedGroupId;
-    await openPersonalGroup(snapshot.selectedGroupId);
+    if (openSelected) await openPersonalGroup(snapshot.selectedGroupId);
   } else {
     titleEl.textContent = '暂无可访问群组';
     msgList.replaceChildren();
     addMsg('你的 WorkPanel 账号当前没有可访问群组。', 'sys');
   }
+}
+
+function stopPersonalSync() {
+  clearInterval(personalSyncTimer);
+  personalSyncTimer = null;
+  personalSyncBusy = false;
+}
+
+async function handleSessionInvalid() {
+  if (!currentUser || !sessionStore) return;
+  const target = {
+    connecterBaseUrl: cfg.connecterBaseUrl,
+    environmentId: currentUser.environmentId,
+  };
+  stopPersonalSync();
+  await sessionStore.delete(target).catch(() => {});
+  personalClient?.clearToken();
+  showLogin('登录已过期，请重新登录。');
+}
+
+async function syncPersonal() {
+  if (!personalClient || !currentUser || !chatState || personalSyncBusy) return;
+  personalSyncBusy = true;
+  try {
+    const response = await personalClient.sync({
+      cursor: chatState.syncCursor(),
+      limit: 100,
+    });
+    const events = response.events || [];
+    const snapshot = chatState.applySync(events, response.nextCursor);
+    if (events.some((event) => event.type === 'permissions.changed')) {
+      await loadPersonalGroups({ openSelected: panelOpen });
+    } else {
+      renderGroupOptions(snapshot);
+    }
+    const reminders = notificationCenter?.ingest(events, chatState.snapshot().groups) || [];
+    if (!panelOpen && reminders.length) {
+      const reminder = reminders.at(-1);
+      bubbleTargetGroupId = reminder.groupId;
+      showBubble(reminder.text, 6000, false);
+    }
+    const groupId = selectedPersonalGroupId();
+    if (
+      panelOpen &&
+      groupId &&
+      events.some(
+        (event) => event.type === 'message.created' && event.message.groupId === groupId
+      )
+    ) {
+      renderPersonalMessages(groupId);
+    }
+    connectionBadge.textContent = `在线 · ${currentUser.environmentId}`;
+    connectionBadge.classList.add('online');
+  } catch (error) {
+    if (error.status !== 401) {
+      connectionBadge.textContent = '离线重连中';
+      connectionBadge.classList.remove('online');
+    }
+  } finally {
+    personalSyncBusy = false;
+  }
+}
+
+function startPersonalSync() {
+  stopPersonalSync();
+  void syncPersonal();
+  personalSyncTimer = setInterval(syncPersonal, cfg.pollIntervalMs || 2000);
 }
 
 async function openPersonalGroup(groupId) {
@@ -261,6 +346,15 @@ async function showPersonalGroup(groupId, detail) {
   msgList.replaceChildren();
   addMsg('正在加载消息…', 'sys');
   await loadPersonalMessages(groupId);
+  const latest = chatState.messagesFor(groupId).at(-1);
+  if (latest) {
+    await personalClient.markRead(groupId, latest.id);
+    chatState.applySync(
+      [{ type: 'group.read', groupId, throughMessageId: latest.id }],
+      chatState.syncCursor()
+    );
+    renderGroupOptions();
+  }
 }
 
 function currentMentionComposer() {
@@ -462,6 +556,8 @@ async function sendPersonal(text) {
 async function restorePersonalSession() {
   const environmentId = environmentSelect.value || '8080';
   chatState = createChatState({ environmentId });
+  notificationCenter = createNotificationCenter({ environmentId });
+  privacyToggle.checked = notificationCenter.isPrivacyMode();
   const target = { connecterBaseUrl: cfg.connecterBaseUrl, environmentId };
   const token = await sessionStore.load(target);
   if (!token) return showLogin();
@@ -470,6 +566,7 @@ async function restorePersonalSession() {
     const user = await personalClient.me();
     showAccount(user);
     await loadPersonalGroups();
+    startPersonalSync();
   } catch (error) {
     personalClient.clearToken();
     await sessionStore.delete(target).catch(() => {});
@@ -500,8 +597,11 @@ async function loginPersonal(event) {
     });
     localStorage.setItem('workpet.lastEnvironment', environmentId);
     chatState = createChatState({ environmentId });
+    notificationCenter = createNotificationCenter({ environmentId });
+    privacyToggle.checked = notificationCenter.isPrivacyMode();
     showAccount(result.user);
     await loadPersonalGroups();
+    startPersonalSync();
   } catch (error) {
     personalClient.clearToken();
     showLogin(error.message || '登录失败');
@@ -634,6 +734,35 @@ async function interact() {
   showBubble(client ? '我在。要一起处理什么？' : 'Live2D 已就绪，连接 WorkPanel 后就能聊天。');
 }
 
+async function openBubbleTarget() {
+  const groupId = bubbleTargetGroupId;
+  if (!groupId || !chatState?.snapshot().groups.some((group) => group.id === groupId)) return;
+  if (!panelOpen) await expand();
+  chatState.selectGroup(groupId);
+  groupSelect.value = groupId;
+  speechBubble.classList.add('is-hidden');
+  bubbleTargetGroupId = null;
+  await openPersonalGroup(groupId);
+}
+
+function showContextMenu(event) {
+  event.preventDefault();
+  const width = 155;
+  const height = 82;
+  contextMenu.style.left = `${Math.max(6, Math.min(event.clientX, window.innerWidth - width - 6))}px`;
+  contextMenu.style.top = `${Math.max(6, Math.min(event.clientY, window.innerHeight - height - 6))}px`;
+  contextMenu.classList.remove('is-hidden');
+}
+
+async function exitWorkpet() {
+  stopPersonalSync();
+  if (window.__TAURI__?.core) {
+    await window.__TAURI__.core.invoke('exit_workpet');
+  } else {
+    window.close();
+  }
+}
+
 async function init() {
   const config = await loadConfig();
   applyConfig(config);
@@ -655,6 +784,16 @@ async function init() {
   });
   $('loginForm').addEventListener('submit', loginPersonal);
   $('logoutBtn').addEventListener('click', logoutPersonal);
+  speechBubble.addEventListener('click', openBubbleTarget);
+  app.addEventListener('contextmenu', showContextMenu);
+  document.addEventListener('click', (event) => {
+    if (!contextMenu.contains(event.target)) contextMenu.classList.add('is-hidden');
+  });
+  privacyToggle.addEventListener('change', () => {
+    notificationCenter?.setPrivacyMode(privacyToggle.checked);
+    contextMenu.classList.add('is-hidden');
+  });
+  $('exitWorkpetBtn').addEventListener('click', exitWorkpet);
   groupSelect.addEventListener('change', selectPersonalGroup);
   loadMoreBtn.addEventListener('click', () => {
     const groupId = selectedPersonalGroupId();

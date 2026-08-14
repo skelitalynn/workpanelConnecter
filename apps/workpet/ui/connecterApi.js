@@ -106,6 +106,10 @@ export function createPersonalConnecterClient(cfg) {
     }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (authenticated && response.status === 401) {
+        token = '';
+        cfg.onSessionInvalid?.({ type: 'session-invalid', code: body.code || null });
+      }
       const error = new Error(body.error || `HTTP ${response.status}`);
       error.status = response.status;
       error.code = body.code;
@@ -148,6 +152,17 @@ export function createPersonalConnecterClient(cfg) {
       }),
     agentRun: (runId) =>
       request(`/v1/user-agent-runs/${encodeURIComponent(runId)}`),
+    sync: ({ cursor, limit = 100 } = {}) => {
+      const query = new URLSearchParams();
+      if (cursor) query.set('cursor', cursor);
+      query.set('limit', String(limit));
+      return request(`/v1/user-sync?${query.toString()}`);
+    },
+    markRead: (groupId, throughMessageId) =>
+      request(`/v1/user-groups/${encodeURIComponent(groupId)}/read`, {
+        method: 'POST',
+        body: JSON.stringify({ throughMessageId }),
+      }),
     revoke: () => request('/v1/user-sessions/current/revoke', { method: 'POST' }),
   };
 }

@@ -21,6 +21,7 @@
         </div>
         <button id="chatToggle" class="icon-btn" type="button" title="打开聊天" aria-label="打开聊天">
           <span aria-hidden="true">✦</span>
+          <span id="unreadBadge" class="unread-badge is-hidden">0</span>
         </button>
         <button id="collapseBtn" class="icon-btn is-hidden" type="button" title="收起聊天" aria-label="收起聊天">
           <span aria-hidden="true">−</span>
@@ -97,6 +98,13 @@
         </form>
       </section>
     </section>
+    <div id="contextMenu" class="context-menu is-hidden" role="menu">
+      <label class="privacy-menu-item">
+        <input id="privacyToggle" type="checkbox" />
+        <span>隐私模式</span>
+      </label>
+      <button id="exitWorkpetBtn" type="button" role="menuitem">退出 WorkPet</button>
+    </div>
   </main>
 
   <script src="./vendor/live2dcubismcore.min.js"></script>

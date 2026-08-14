@@ -126,6 +126,13 @@ export function createRelayServer(options = {}) {
           const h = await userHandlers.groups(identity);
           return send(res, h.status, h.body);
         }
+        if (req.method === 'GET' && pathname === '/v1/user-sync') {
+          const h = await userHandlers.sync(identity, {
+            cursor: url.searchParams.get('cursor') || null,
+            limit: url.searchParams.get('limit') || 100,
+          });
+          return send(res, h.status, h.body);
+        }
         const agentRunMatch = /^\/v1\/user-agent-runs\/([^/]+)$/.exec(pathname);
         if (req.method === 'GET' && agentRunMatch) {
           const h = await userHandlers.agentRun(
@@ -153,6 +160,16 @@ export function createRelayServer(options = {}) {
             await readJson(req)
           );
           return send(res, h.status, h.body);
+        }
+        const readMatch = /^\/v1\/user-groups\/([^/]+)\/read$/.exec(pathname);
+        if (req.method === 'POST' && readMatch) {
+          const h = await userHandlers.markRead(
+            identity,
+            decodeURIComponent(readMatch[1]),
+            await readJson(req)
+          );
+          res.writeHead(h.status);
+          return res.end();
         }
         const groupMatch = /^\/v1\/user-groups\/([^/]+)$/.exec(pathname);
         if (req.method === 'GET' && groupMatch) {

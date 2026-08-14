@@ -144,20 +144,20 @@ description: "WorkPet 个人 WorkPanel 入口的依赖排序实施任务"
 
 ### Tests for User Story 4
 
-- [ ] T052 [P] [US4] 在 `scripts/personal-sync-gate.js` 编写跨群游标、消息补拉、权限变化、已读同步、自己消息不提醒和重复事件去重测试
-- [ ] T053 [P] [US4] 在 `apps/workpet/tests/notifications.test.mjs` 编写默认气泡及 72 字符截断、隐私气泡、角标、点击群跳转、右键退出、历史补页不提醒和面板收起继续轮询测试
-- [ ] T054 [P] [US4] 在 `apps/workpet/tests/chatState.test.mjs` 增加断线重连、游标提交、最后提醒位置和多设备已读合并测试
+- [x] T052 [P] [US4] 在 `scripts/personal-sync-gate.js` 编写跨群游标、消息补拉、权限变化、已读同步、自己消息不提醒和重复事件去重测试
+- [x] T053 [P] [US4] 在 `apps/workpet/tests/notifications.test.mjs` 编写默认气泡及 72 字符截断、隐私气泡、角标、点击群跳转、右键退出、历史补页不提醒和面板收起继续轮询测试
+- [x] T054 [P] [US4] 在 `apps/workpet/tests/chatState.test.mjs` 增加断线重连、游标提交、最后提醒位置和多设备已读合并测试
 
 ### Implementation for User Story 4
 
-- [ ] T055 [US4] 在 `src/relay/workpanelUserAdapter.js` 按 T006 映射实现跨群增量事件和已读写入；无跨群上游能力时按授权群合成不透明游标
-- [ ] T056 [US4] 在 `src/relay/userMessaging.js` 实现 `session_group_cursors` 持久化、权限 60 秒缓存上限、消息/未读/已读/run/权限事件规范化和去重
-- [ ] T057 [US4] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 实现 `/v1/user-sync` 与 `/v1/user-groups/{groupId}/read`
-- [ ] T058 [US4] 在 `apps/workpet/ui/chatState.js` 实现全部群组状态、未读计数、已读提交、断线补拉和不重复提醒规则
-- [ ] T059 [US4] 在 `apps/workpet/ui/connecterApi.js` 增加跨群同步和已读调用，并把 401 转换为统一重新登录事件
-- [ ] T060 [US4] 在 `apps/workpet/ui/main.js` 将轮询生命周期提升到应用运行期，聊天面板收起后继续同步，并接入桌宠右键菜单“退出 WorkPet”作为唯一完整退出动作
-- [ ] T061 [US4] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 实现群名/发送者/最多 72 字符摘要气泡、隐私模式、未读角标和点击进入对应群聊
-- [ ] T062 [US4] 在 `scripts/personal-sync-gate.js` 完成 US4 端到端断言，并验证正常网络下 95% mock 消息在 5 秒内可见
+- [x] T055 [US4] 在 `src/relay/workpanelUserAdapter.js` 按 T006 映射实现跨群增量事件和已读写入；无跨群上游能力时按授权群合成不透明游标
+- [x] T056 [US4] 在 `src/relay/userMessaging.js` 实现 `session_group_cursors` 持久化、权限 60 秒缓存上限、消息/未读/已读/run/权限事件规范化和去重
+- [x] T057 [US4] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 实现 `/v1/user-sync` 与 `/v1/user-groups/{groupId}/read`
+- [x] T058 [US4] 在 `apps/workpet/ui/chatState.js` 实现全部群组状态、未读计数、已读提交、断线补拉和不重复提醒规则
+- [x] T059 [US4] 在 `apps/workpet/ui/connecterApi.js` 增加跨群同步和已读调用，并把 401 转换为统一重新登录事件
+- [x] T060 [US4] 在 `apps/workpet/ui/main.js` 将轮询生命周期提升到应用运行期，聊天面板收起后继续同步，并接入桌宠右键菜单“退出 WorkPet”作为唯一完整退出动作
+- [x] T061 [US4] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 实现群名/发送者/最多 72 字符摘要气泡、隐私模式、未读角标和点击进入对应群聊
+- [x] T062 [US4] 在 `scripts/personal-sync-gate.js` 完成 US4 端到端断言，并验证正常网络下 95% mock 消息在 5 秒内可见
 
 **Checkpoint**: WorkPet 已具备桌面入口所需的后台消息感知、隐私提醒、补拉和已读一致性。
 

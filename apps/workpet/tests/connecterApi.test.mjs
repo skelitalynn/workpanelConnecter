@@ -36,6 +36,8 @@ const outgoing = {
 await client.sendMessage('group-alpha', outgoing);
 await client.sendMessage('group-alpha', outgoing);
 await client.agentRun('run/with slash');
+await client.sync({ cursor: 'opaque sync', limit: 100 });
+await client.markRead('group-alpha', 'message-100');
 
 assert.equal(requests[0].url, 'https://www.coffeecookie.online/v1/user-environments');
 assert.equal(requests[0].options.headers.Authorization, undefined);
@@ -51,4 +53,25 @@ assert.ok(
 assert.deepEqual(JSON.parse(requests[7].options.body), outgoing);
 assert.deepEqual(JSON.parse(requests[8].options.body), outgoing);
 assert.ok(requests[9].url.endsWith('/v1/user-agent-runs/run%2Fwith%20slash'));
+assert.ok(requests[10].url.endsWith('/v1/user-sync?cursor=opaque+sync&limit=100'));
+assert.equal(requests[11].options.method, 'POST');
+assert.deepEqual(JSON.parse(requests[11].options.body), {
+  throughMessageId: 'message-100',
+});
+
+let sessionInvalidEvents = 0;
+const invalidClient = createPersonalConnecterClient({
+  connecterBaseUrl: 'https://www.coffeecookie.online',
+  token: 'expired-session-token',
+  onSessionInvalid: () => {
+    sessionInvalidEvents += 1;
+  },
+  fetchImpl: async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({ error: 'expired', code: 'SESSION_INVALID' }),
+  }),
+});
+await assert.rejects(() => invalidClient.sync(), (error) => error.code === 'SESSION_INVALID');
+assert.equal(sessionInvalidEvents, 1);
 console.log('WORKPET_CONNECTER_API_OK');

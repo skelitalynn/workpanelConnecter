@@ -48,13 +48,19 @@ fn get_config() -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("read {}: {}", path.display(), e))
 }
 
+#[tauri::command]
+fn exit_workpet(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_session_credential,
             load_session_credential,
-            delete_session_credential
+            delete_session_credential,
+            exit_workpet
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

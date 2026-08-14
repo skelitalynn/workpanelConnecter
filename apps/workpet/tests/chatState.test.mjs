@@ -110,4 +110,52 @@ assert.equal(
   false
 );
 
+const syncStorage = memoryStorage();
+const synced = createChatState({ storage: syncStorage, environmentId: '8080' });
+synced.updateGroups([
+  { id: 'group-alpha', name: 'Alpha', unreadCount: 0 },
+  { id: 'group-shared', name: 'Shared', unreadCount: 1 },
+]);
+synced.applySync(
+  [
+    {
+      type: 'message.created',
+      message: {
+        id: 'message-synced-1',
+        groupId: 'group-shared',
+        content: 'arrived while collapsed',
+        createdAt: '2026-01-01T00:05:00.000Z',
+      },
+    },
+    { type: 'group.unread', groupId: 'group-shared', unreadCount: 2 },
+  ],
+  'opaque-sync-cursor-1'
+);
+synced.applySync(
+  [
+    {
+      type: 'message.created',
+      message: {
+        id: 'message-synced-1',
+        groupId: 'group-shared',
+        content: 'duplicate event',
+        createdAt: '2026-01-01T00:05:00.000Z',
+      },
+    },
+  ],
+  'opaque-sync-cursor-2'
+);
+assert.equal(synced.messagesFor('group-shared').length, 1);
+assert.equal(synced.snapshot().groups.find((group) => group.id === 'group-shared').unreadCount, 2);
+assert.equal(synced.totalUnread(), 2);
+assert.equal(synced.syncCursor(), 'opaque-sync-cursor-2');
+assert.equal(syncStorage.getItem('workpet.syncCursor.8080'), 'opaque-sync-cursor-2');
+
+synced.applySync(
+  [{ type: 'group.read', groupId: 'group-shared', throughMessageId: 'message-synced-1' }],
+  'opaque-sync-cursor-3'
+);
+assert.equal(synced.totalUnread(), 0);
+assert.equal(synced.lastReadMessageId('group-shared'), 'message-synced-1');
+
 console.log('WORKPET_CHAT_STATE_OK');
