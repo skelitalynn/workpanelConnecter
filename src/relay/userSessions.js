@@ -156,6 +156,37 @@ export function revokeUserSession(database, sessionId, now = new Date()) {
     .run(now.toISOString(), sessionId);
 }
 
+export function revokeUserSessionByToken(database, connectorToken, now = new Date()) {
+  if (!connectorToken) throw new PersonalApiError('SESSION_INVALID');
+  database
+    .prepare(
+      `UPDATE user_sessions
+       SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?)
+       WHERE connector_token_hash = ? AND status = 'active'`
+    )
+    .run(now.toISOString(), hashConnectorToken(connectorToken));
+}
+
+export function cleanupUserSessions(
+  database,
+  now = new Date(),
+  terminalRetentionMs = 30 * 24 * 60 * 60 * 1000
+) {
+  const nowIso = now.toISOString();
+  const expired = database
+    .prepare("UPDATE user_sessions SET status = 'expired' WHERE status = 'active' AND expires_at <= ?")
+    .run(nowIso).changes;
+  const cutoff = new Date(now.getTime() - terminalRetentionMs).toISOString();
+  const removed = database
+    .prepare(
+      `DELETE FROM user_sessions
+       WHERE status != 'active'
+         AND COALESCE(revoked_at, expires_at, last_seen_at, created_at) <= ?`
+    )
+    .run(cutoff).changes;
+  return { expired, removed };
+}
+
 export function invalidateUpstreamSession(database, sessionId) {
   database
     .prepare("UPDATE user_sessions SET status = 'upstream_invalid' WHERE id = ?")

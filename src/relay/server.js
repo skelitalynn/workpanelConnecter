@@ -10,7 +10,11 @@ import { resumePending } from './delivery.js';
 import { loadSessionMasterKey } from './sessionCrypto.js';
 import { createWorkPanelUserAdapter } from './workpanelUserAdapter.js';
 import { createUserHandlers } from './userHandlers.js';
-import { authenticateUserRequest } from './userAuth.js';
+import {
+  authenticateUserRequest,
+  extractUserBearer,
+  markUserUpstreamInvalid,
+} from './userAuth.js';
 import { assertSecureLoginTransport } from './transportGuard.js';
 import { serializePersonalError } from './errors.js';
 import { createUserMessaging } from './userMessaging.js';
@@ -94,6 +98,7 @@ export function createRelayServer(options = {}) {
 
   const server = http.createServer(async (req, res) => {
     let personalRequest = false;
+    let personalIdentity = null;
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -116,8 +121,18 @@ export function createRelayServer(options = {}) {
         const h = await userHandlers.login(await readJson(req));
         return send(res, h.status, h.body);
       }
+      if (
+        personalEnabled &&
+        req.method === 'POST' &&
+        pathname === '/v1/user-sessions/current/revoke'
+      ) {
+        const h = userHandlers.revokeToken(extractUserBearer(req));
+        res.writeHead(h.status);
+        return res.end();
+      }
       if (personalEnabled && personalRequest) {
         const identity = authenticateUserRequest(req, { database: db(), masterKey });
+        personalIdentity = identity;
         if (req.method === 'GET' && pathname === '/v1/user-me') {
           const h = userHandlers.me(identity);
           return send(res, h.status, h.body);
@@ -176,11 +191,6 @@ export function createRelayServer(options = {}) {
           const h = await userHandlers.group(identity, decodeURIComponent(groupMatch[1]));
           return send(res, h.status, h.body);
         }
-        if (req.method === 'POST' && pathname === '/v1/user-sessions/current/revoke') {
-          const h = userHandlers.revoke(identity);
-          res.writeHead(h.status);
-          return res.end();
-        }
       }
 
       const auth = authenticateRequest(req, config);
@@ -234,6 +244,9 @@ export function createRelayServer(options = {}) {
       return send(res, 404, { error: 'not found', path: pathname });
     } catch (err) {
       if (personalRequest) {
+        if (err?.code === 'UPSTREAM_SESSION_INVALID' && personalIdentity) {
+          markUserUpstreamInvalid(db(), personalIdentity);
+        }
         const serialized = serializePersonalError(err);
         return send(res, serialized.status, serialized.body);
       }

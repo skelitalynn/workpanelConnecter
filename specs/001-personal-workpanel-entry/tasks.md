@@ -171,16 +171,16 @@ description: "WorkPet 个人 WorkPanel 入口的依赖排序实施任务"
 
 ### Tests for User Story 5
 
-- [ ] T063 [P] [US5] 在 `scripts/personal-session-lifecycle-gate.js` 编写双设备独立、单设备撤销、7 天到期、上游失效、Connector 重启和会话清理测试
-- [ ] T064 [P] [US5] 在 `apps/workpet/tests/sessionStore.test.mjs` 增加单活动账号、切换账号先退出、服务端不可达仍删除本机 token 和凭据库错误测试
-- [ ] T065 [P] [US5] 在 `scripts/secret-leak-gate.js` 扫描测试数据库、配置、日志和 WorkPet 普通存储，断言不存在测试密码或明文 token
+- [x] T063 [P] [US5] 在 `scripts/personal-session-lifecycle-gate.js` 编写双设备独立、单设备撤销、7 天到期、上游失效、Connector 重启和会话清理测试
+- [x] T064 [P] [US5] 在 `apps/workpet/tests/sessionStore.test.mjs` 增加单活动账号、切换账号先退出、服务端不可达仍删除本机 token 和凭据库错误测试
+- [x] T065 [P] [US5] 在 `scripts/secret-leak-gate.js` 扫描测试数据库、配置、日志和 WorkPet 普通存储，断言不存在测试密码或明文 token
 
 ### Implementation for User Story 5
 
-- [ ] T066 [US5] 在 `src/relay/userSessions.js` 完成当前设备撤销、过期清理、上游 401 级联失效、last-seen 更新和多设备隔离
-- [ ] T067 [US5] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 实现 `POST /v1/user-sessions/current/revoke` 并确保重复退出幂等，保持现有 GET/POST/OPTIONS CORS 即可调用
-- [ ] T068 [US5] 在 `apps/workpet/ui/sessionStore.js` 和 `apps/workpet/ui/main.js` 完成退出顺序、单账号切换、过期重登及凭据库失败恢复
-- [ ] T069 [US5] 在 `scripts/personal-session-lifecycle-gate.js` 完成 US5 端到端断言并接入 `package.json` 的 `test:personal-session`
+- [x] T066 [US5] 在 `src/relay/userSessions.js` 完成当前设备撤销、过期清理、上游 401 级联失效、last-seen 更新和多设备隔离
+- [x] T067 [US5] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 实现 `POST /v1/user-sessions/current/revoke` 并确保重复退出幂等，保持现有 GET/POST/OPTIONS CORS 即可调用
+- [x] T068 [US5] 在 `apps/workpet/ui/sessionStore.js` 和 `apps/workpet/ui/main.js` 完成退出顺序、单账号切换、过期重登及凭据库失败恢复
+- [x] T069 [US5] 在 `scripts/personal-session-lifecycle-gate.js` 完成 US5 端到端断言并接入 `package.json` 的 `test:personal-session`
 
 **Checkpoint**: 登录保持、独立撤销、过期和秘密保护满足规格，且不影响其他设备。
 

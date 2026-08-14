@@ -272,7 +272,7 @@ async function handleSessionInvalid() {
     environmentId: currentUser.environmentId,
   };
   stopPersonalSync();
-  await sessionStore.delete(target).catch(() => {});
+  await sessionStore.forget(target).catch(() => {});
   personalClient?.clearToken();
   showLogin('登录已过期，请重新登录。');
 }
@@ -569,7 +569,7 @@ async function restorePersonalSession() {
     startPersonalSync();
   } catch (error) {
     personalClient.clearToken();
-    await sessionStore.delete(target).catch(() => {});
+    await sessionStore.forget(target).catch(() => {});
     showLogin(error.status === 401 ? '登录已过期，请重新登录。' : '恢复登录失败，请重试。');
   }
 }
@@ -592,8 +592,10 @@ async function loginPersonal(event) {
     await sessionStore.commitLogin({
       connecterBaseUrl: cfg.connecterBaseUrl,
       environmentId,
+      username: credentials.username,
       token: result.token,
       revoke: () => personalClient.revoke(),
+      revokePrevious: (_previous, previousToken) => personalClient.revokeToken(previousToken),
     });
     localStorage.setItem('workpet.lastEnvironment', environmentId);
     chatState = createChatState({ environmentId });
@@ -617,8 +619,7 @@ async function logoutPersonal() {
     connecterBaseUrl: cfg.connecterBaseUrl,
     environmentId: currentUser.environmentId,
   };
-  await personalClient.revoke().catch(() => {});
-  await sessionStore.delete(target).catch(() => {});
+  await sessionStore.logout({ target, revoke: () => personalClient.revoke() });
   personalClient.clearToken();
   showLogin();
   usernameInput.focus();

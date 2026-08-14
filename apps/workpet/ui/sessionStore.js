@@ -1,5 +1,6 @@
 const DEVICE_ID_KEY = 'workpet.deviceId';
 const CREDENTIAL_PREFIX = 'workpet-session';
+const ACTIVE_ACCOUNT_KEY = 'workpet.activeAccount';
 
 function defaultInvoke(command, args) {
   const invoke = globalThis.__TAURI__?.core?.invoke;
@@ -49,9 +50,47 @@ export function createSessionStore({
     await invoke('delete_session_credential', { account: account(target) });
   }
 
-  async function commitLogin({ revoke, ...target }) {
+  function active() {
+    try {
+      const value = JSON.parse(storage.getItem(ACTIVE_ACCOUNT_KEY) || 'null');
+      return value?.connecterBaseUrl && value?.environmentId ? value : null;
+    } catch {
+      storage.removeItem(ACTIVE_ACCOUNT_KEY);
+      return null;
+    }
+  }
+
+  function remember(target) {
+    storage.setItem(
+      ACTIVE_ACCOUNT_KEY,
+      JSON.stringify({
+        connecterBaseUrl: normalizeOrigin(target.connecterBaseUrl),
+        environmentId: target.environmentId,
+        username: target.username || null,
+      })
+    );
+  }
+
+  function forgetActive(target) {
+    const current = active();
+    if (current && account(current) === account(target)) storage.removeItem(ACTIVE_ACCOUNT_KEY);
+  }
+
+  async function commitLogin({ revoke, revokePrevious, ...target }) {
+    const previous = active();
+    if (previous) {
+      const previousToken = await load(previous).catch(() => null);
+      if (previousToken) {
+        try {
+          await revokePrevious?.(previous, previousToken);
+        } finally {
+          await remove(previous).catch(() => {});
+        }
+      }
+    }
     try {
       await save(target);
+      remember(target);
     } catch (error) {
       try {
         await remove(target);
@@ -67,5 +106,32 @@ export function createSessionStore({
     }
   }
 
-  return { getDeviceId, account, save, load, delete: remove, commitLogin };
+  async function forget(target) {
+    await remove(target);
+    forgetActive(target);
+  }
+
+  async function logout({ target, revoke }) {
+    try {
+      await revoke?.();
+    } catch {
+      // Local logout must succeed even when Connecter is unreachable.
+    } finally {
+      await forget(target).catch(() => {
+        forgetActive(target);
+      });
+    }
+  }
+
+  return {
+    getDeviceId,
+    account,
+    active,
+    save,
+    load,
+    delete: remove,
+    forget,
+    logout,
+    commitLogin,
+  };
 }

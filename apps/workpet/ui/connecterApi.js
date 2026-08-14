@@ -89,11 +89,12 @@ export function createPersonalConnecterClient(cfg) {
   if (!base) throw new Error('connecterBaseUrl required');
   if (typeof fetchImpl !== 'function') throw new Error('fetch unavailable');
 
-  async function request(path, { authenticated = true, ...options } = {}) {
+  async function request(path, { authenticated = true, tokenOverride = null, ...options } = {}) {
     const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
     if (authenticated) {
-      if (!token) throw new Error('personal session token required');
-      headers.Authorization = `Bearer ${token}`;
+      const requestToken = tokenOverride || token;
+      if (!requestToken) throw new Error('personal session token required');
+      headers.Authorization = `Bearer ${requestToken}`;
     }
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     let response;
@@ -106,7 +107,7 @@ export function createPersonalConnecterClient(cfg) {
     }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (authenticated && response.status === 401) {
+      if (authenticated && !tokenOverride && response.status === 401) {
         token = '';
         cfg.onSessionInvalid?.({ type: 'session-invalid', code: body.code || null });
       }
@@ -164,5 +165,10 @@ export function createPersonalConnecterClient(cfg) {
         body: JSON.stringify({ throughMessageId }),
       }),
     revoke: () => request('/v1/user-sessions/current/revoke', { method: 'POST' }),
+    revokeToken: (value) =>
+      request('/v1/user-sessions/current/revoke', {
+        method: 'POST',
+        tokenOverride: value,
+      }),
   };
 }

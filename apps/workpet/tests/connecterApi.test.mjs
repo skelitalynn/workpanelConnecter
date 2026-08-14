@@ -38,6 +38,7 @@ await client.sendMessage('group-alpha', outgoing);
 await client.agentRun('run/with slash');
 await client.sync({ cursor: 'opaque sync', limit: 100 });
 await client.markRead('group-alpha', 'message-100');
+await client.revokeToken('previous-device-session-token');
 
 assert.equal(requests[0].url, 'https://www.coffeecookie.online/v1/user-environments');
 assert.equal(requests[0].options.headers.Authorization, undefined);
@@ -58,6 +59,8 @@ assert.equal(requests[11].options.method, 'POST');
 assert.deepEqual(JSON.parse(requests[11].options.body), {
   throughMessageId: 'message-100',
 });
+assert.equal(requests[12].options.headers.Authorization, 'Bearer previous-device-session-token');
+assert.equal(requests[12].options.method, 'POST');
 
 let sessionInvalidEvents = 0;
 const invalidClient = createPersonalConnecterClient({

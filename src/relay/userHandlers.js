@@ -1,5 +1,10 @@
 import { PersonalApiError } from './errors.js';
-import { createUserSession, revokeUserSession } from './userSessions.js';
+import {
+  cleanupUserSessions,
+  createUserSession,
+  revokeUserSession,
+  revokeUserSessionByToken,
+} from './userSessions.js';
 
 function requiredString(value, field, min = 1, max = 1000) {
   if (typeof value !== 'string' || value.length < min || value.length > max) {
@@ -27,6 +32,7 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
   }
 
   async function login(body) {
+    cleanupUserSessions(database);
     const allowed = new Set(['environmentId', 'username', 'password', 'deviceId']);
     if (!body || Object.keys(body).some((key) => !allowed.has(key))) {
       throw new PersonalApiError('BAD_REQUEST', 'Unexpected login field');
@@ -166,6 +172,11 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     return { status: 204, body: null };
   }
 
+  function revokeToken(connectorToken) {
+    revokeUserSessionByToken(database, connectorToken);
+    return { status: 204, body: null };
+  }
+
   return {
     environments,
     login,
@@ -178,5 +189,6 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     sync,
     markRead,
     revoke,
+    revokeToken,
   };
 }

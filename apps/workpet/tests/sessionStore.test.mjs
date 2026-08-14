@@ -60,4 +60,45 @@ await assert.rejects(
 assert.equal(revoked, true);
 
 assert.ok(calls.some((call) => call.command === 'delete_session_credential'));
+
+const lifecycleStorage = memoryStorage();
+const lifecycleCredentials = new Map();
+const lifecycleCalls = [];
+const lifecycleStore = createSessionStore({
+  storage: lifecycleStorage,
+  randomUuid: () => 'device-00000000-0000-4000-8000-000000000003',
+  invoke: async (command, args) => {
+    if (command === 'save_session_credential') lifecycleCredentials.set(args.account, args.token);
+    if (command === 'load_session_credential') return lifecycleCredentials.get(args.account) ?? null;
+    if (command === 'delete_session_credential') lifecycleCredentials.delete(args.account);
+  },
+});
+const oldTarget = { ...target, username: 'alice' };
+const nextTarget = { ...target, environmentId: '8081', username: 'bob' };
+await lifecycleStore.commitLogin({ ...oldTarget, token: 'old-session-token' });
+await lifecycleStore.commitLogin({
+  ...nextTarget,
+  token: 'next-session-token',
+  revokePrevious: async (previous, previousToken) => {
+    lifecycleCalls.push({ previous, previousToken });
+  },
+});
+assert.equal(lifecycleCalls.length, 1);
+assert.equal(lifecycleCalls[0].previous.username, 'alice');
+assert.equal(lifecycleCalls[0].previousToken, 'old-session-token');
+assert.equal(await lifecycleStore.load(oldTarget), null);
+assert.equal(await lifecycleStore.load(nextTarget), 'next-session-token');
+
+let unreachableRevokeCalled = false;
+await lifecycleStore.logout({
+  target: nextTarget,
+  revoke: async () => {
+    unreachableRevokeCalled = true;
+    throw new Error('server unreachable');
+  },
+});
+assert.equal(unreachableRevokeCalled, true);
+assert.equal(await lifecycleStore.load(nextTarget), null);
+assert.equal(lifecycleStorage.dump().includes('next-session-token'), false);
+
 console.log('WORKPET_SESSION_STORE_OK');

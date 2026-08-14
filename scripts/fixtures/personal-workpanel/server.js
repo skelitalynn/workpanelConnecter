@@ -89,6 +89,7 @@ function timestampValue(value) {
 }
 
 export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port = 0 } = {}) {
+  const invalidUsers = new Set();
   let permissions = initialPermissions();
   let messages = initialMessages();
   let unread = new Map([
@@ -126,6 +127,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
       }
 
       const user = tokenUser(req);
+      if (user && invalidUsers.has(user.id)) return json(res, 401, { error: 'unauthorized' });
       if (!user) return json(res, 401, { error: 'unauthorized' });
 
       if (req.method === 'GET' && pathname === '/api/auth/verify') {
@@ -266,6 +268,9 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
     baseUrl: `http://${host}:${address.port}`,
     revokeGroup(userId, groupId) {
       permissions.get(userId)?.delete(groupId);
+    },
+    invalidateUser(userId) {
+      invalidUsers.add(userId);
     },
     failNextMessage(status = 503) {
       nextMessageFailure = status;
