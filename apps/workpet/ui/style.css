@@ -502,6 +502,71 @@ button { -webkit-app-region: no-drag; }
   cursor: pointer;
 }
 
+.mention-picker {
+  max-height: 150px;
+  margin: 0 9px 5px;
+  display: grid;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-strong);
+}
+
+.mention-option {
+  padding: 8px 10px;
+  border: 0;
+  color: #e9effd;
+  background: transparent;
+  text-align: left;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.mention-option.active,
+.mention-option:hover { background: rgba(124, 231, 255, 0.12); }
+
+.mention-chips {
+  min-height: 0;
+  padding: 0 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mention-chip {
+  padding: 3px 7px;
+  border: 1px solid rgba(124, 231, 255, 0.22);
+  border-radius: 999px;
+  color: var(--cyan);
+  background: rgba(124, 231, 255, 0.07);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.mention-chip.agent {
+  border-color: rgba(161, 140, 255, 0.28);
+  color: #c7baff;
+  background: rgba(161, 140, 255, 0.09);
+}
+
+.run-status-list {
+  padding: 0 14px 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.run-status {
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: var(--amber);
+  background: rgba(255, 198, 109, 0.08);
+  font-size: 9px;
+}
+
+.run-status.completed { color: var(--mint); background: rgba(112, 240, 187, 0.08); }
+.run-status.failed { color: #ffb7c4; background: rgba(255, 113, 139, 0.08); }
+
 .panel-foot {
   padding: 9px;
   display: flex;

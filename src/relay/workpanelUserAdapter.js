@@ -15,6 +15,67 @@ function mapFailure(response, fallbackCode = 'UPSTREAM_UNAVAILABLE') {
   return new PersonalApiError(fallbackCode);
 }
 
+function normalizeAgentRun(run) {
+  const rawStatus = String(run?.status || '').toLowerCase();
+  const status = ['queued', 'running', 'starting', 'processing'].includes(rawStatus)
+    ? 'processing'
+    : ['completed', 'succeeded', 'success'].includes(rawStatus)
+      ? 'completed'
+      : 'failed';
+  return {
+    id: String(run?.id || ''),
+    status,
+    error: status === 'failed' ? 'Agent run failed' : null,
+  };
+}
+
+function definedFields(value, names) {
+  return Object.fromEntries(
+    names.filter((name) => value?.[name] !== undefined).map((name) => [name, value[name]])
+  );
+}
+
+function normalizeSyncResult(result) {
+  const events = [];
+  for (const event of result?.events || []) {
+    if (event?.type === 'agent.run' && event.run?.id) {
+      events.push({ type: 'agent.run', run: normalizeAgentRun(event.run) });
+    } else if (event?.type === 'message.created' && event.message?.id) {
+      events.push({
+        type: 'message.created',
+        message: definedFields(event.message, [
+          'id',
+          'groupId',
+          'senderMemberId',
+          'content',
+          'status',
+          'createdAt',
+          'parentRunId',
+          'hasThinking',
+          'hasArtifact',
+          'mentionMemberIds',
+          'runIds',
+        ]),
+      });
+    } else if (event?.type === 'group.unread') {
+      events.push({
+        type: 'group.unread',
+        groupId: String(event.groupId || ''),
+        unreadCount: Math.max(0, Number(event.unreadCount) || 0),
+      });
+    } else if (event?.type === 'group.read') {
+      events.push({
+        type: 'group.read',
+        groupId: String(event.groupId || ''),
+        throughMessageId: String(event.throughMessageId || ''),
+      });
+    } else if (event?.type === 'permissions.changed') {
+      events.push({ type: 'permissions.changed' });
+    }
+  }
+  return { nextCursor: String(result?.nextCursor || ''), events };
+}
+
 export function createWorkPanelUserAdapter({ environments, http, eventSource } = {}) {
   const client = http || { requestJson: requestWorkPanelJson };
 
@@ -139,7 +200,10 @@ export function createWorkPanelUserAdapter({ environments, http, eventSource } =
         'WorkPanel incremental event source is not configured'
       );
     }
-    return eventSource.syncEvents(identity, cursor, limit);
+    const result = eventSource.syncEvents(identity, cursor, limit);
+    return typeof result?.then === 'function'
+      ? result.then(normalizeSyncResult)
+      : normalizeSyncResult(result);
   }
 
   async function getAgentRun(identity, groupId, runId) {
@@ -151,7 +215,7 @@ export function createWorkPanelUserAdapter({ environments, http, eventSource } =
     const list = Array.isArray(runs) ? runs : runs?.runs || [];
     const run = list.find((candidate) => String(candidate.id) === String(runId));
     if (!run) throw new PersonalApiError('NOT_FOUND');
-    return run;
+    return normalizeAgentRun(run);
   }
 
   return {

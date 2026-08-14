@@ -17,6 +17,9 @@ import { createWorkPanelUserAdapter } from '../src/relay/workpanelUserAdapter.js
 import { startPersonalWorkPanelFixture } from './fixtures/personal-workpanel/server.js';
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'connecter-personal-foundation-'));
+const migrationCount = fs
+  .readdirSync(new URL('../src/relay/migrations/', import.meta.url))
+  .filter((name) => /^\d+-.+\.sql$/.test(name)).length;
 
 function tableNames(database) {
   return database
@@ -39,6 +42,7 @@ try {
     'user_sessions',
     'session_group_cursors',
     'message_dedup',
+    'user_agent_runs',
   ]) {
     assert.ok(names.includes(required), `migration must create ${required}`);
   }
@@ -49,7 +53,7 @@ try {
   );
   assert.equal(
     database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-    2,
+    migrationCount,
     'all known migrations must be recorded exactly once'
   );
   closeDb();
@@ -57,7 +61,7 @@ try {
   database = openDb(dbPath);
   assert.equal(
     database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-    2,
+    migrationCount,
     'migration set must be idempotent'
   );
   closeDb();

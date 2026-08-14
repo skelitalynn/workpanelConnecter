@@ -3,6 +3,7 @@ import { createSessionStore } from './sessionStore.js';
 import { createChatState } from './chatState.js';
 import { renderChatMessages } from './chatView.js';
 import { createMarkdownRenderer, handleMarkdownLinkClick } from './markdown.js';
+import { createMentionComposer } from './mentions.js';
 import { Live2DPet } from './live2dPet.js';
 import {
   PET_SIZE_STEPS,
@@ -30,6 +31,9 @@ const passwordInput = $('passwordInput');
 const loginError = $('loginError');
 const groupSelect = $('groupSelect');
 const loadMoreBtn = $('loadMoreBtn');
+const mentionPicker = $('mentionPicker');
+const mentionChips = $('mentionChips');
+const runStatusList = $('runStatusList');
 
 const PANEL_SIZE = { width: 440, height: 680 };
 const PET_SCALE_STORAGE_KEY = 'workpet.petScale';
@@ -48,6 +52,9 @@ let sending = false;
 let petScale = 1;
 const runPolls = {};
 const groupDetails = new Map();
+const mentionComposers = new Map();
+const personalRuns = new Map();
+const personalRunPolls = new Set();
 const markdown = createMarkdownRenderer({ window });
 
 const pet = new Live2DPet({
@@ -242,10 +249,111 @@ async function openPersonalGroup(groupId) {
 async function showPersonalGroup(groupId, detail) {
   groupDetails.set(groupId, detail);
   titleEl.textContent = detail.name || groupId;
-  input.value = chatState.draftFor(groupId);
+  if (!mentionComposers.has(groupId)) {
+    const composer = createMentionComposer({ members: detail.members || [] });
+    const draft = chatState.draftFor(groupId);
+    composer.update(draft, draft.length);
+    mentionComposers.set(groupId, composer);
+  }
+  input.value = mentionComposers.get(groupId).snapshot().text;
+  renderMentionUi();
+  renderPersonalRuns(groupId);
   msgList.replaceChildren();
   addMsg('正在加载消息…', 'sys');
   await loadPersonalMessages(groupId);
+}
+
+function currentMentionComposer() {
+  const groupId = selectedPersonalGroupId();
+  return groupId ? mentionComposers.get(groupId) || null : null;
+}
+
+function applyMentionSnapshot(snapshot) {
+  const groupId = selectedPersonalGroupId();
+  if (!groupId) return;
+  input.value = snapshot.text;
+  input.setSelectionRange(snapshot.caret, snapshot.caret);
+  chatState.setDraft(groupId, snapshot.text);
+  renderMentionUi();
+  input.focus();
+}
+
+function renderMentionUi() {
+  const composer = currentMentionComposer();
+  mentionChips.replaceChildren();
+  mentionPicker.replaceChildren();
+  if (!composer) {
+    mentionPicker.classList.add('is-hidden');
+    return;
+  }
+  for (const mention of composer.snapshot().mentions) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `mention-chip ${mention.kind}`;
+    chip.textContent = `@${mention.displayName} · ${mention.kind === 'agent' ? 'Agent' : '用户'} ×`;
+    chip.addEventListener('click', () => applyMentionSnapshot(composer.removeMention(mention.memberId)));
+    mentionChips.appendChild(chip);
+  }
+  const candidates = composer.candidates();
+  const active = composer.activeCandidate();
+  for (const candidate of candidates) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = `mention-option ${candidate.id === active?.id ? 'active' : ''}`;
+    option.textContent = `${candidate.displayName} · ${candidate.kind === 'agent' ? 'Agent' : '用户'}`;
+    option.addEventListener('click', () => applyMentionSnapshot(composer.choose(candidate.id)));
+    mentionPicker.appendChild(option);
+  }
+  mentionPicker.classList.toggle('is-hidden', candidates.length === 0);
+}
+
+function renderPersonalRuns(groupId) {
+  if (selectedPersonalGroupId() !== groupId) return;
+  runStatusList.replaceChildren();
+  for (const run of personalRuns.values()) {
+    if (run.groupId !== groupId) continue;
+    const row = document.createElement('div');
+    row.className = `run-status ${run.status}`;
+    const label = groupDetails
+      .get(groupId)
+      ?.members?.find((member) => member.id === run.memberId)?.displayName || 'Agent';
+    const status = run.status === 'processing'
+      ? '处理中'
+      : run.status === 'completed'
+        ? '已完成'
+        : '失败';
+    row.textContent = `${label} · ${status}`;
+    runStatusList.appendChild(row);
+  }
+  runStatusList.classList.toggle('is-hidden', !runStatusList.children.length);
+}
+
+async function pollPersonalAgentRun(runId) {
+  if (personalRunPolls.has(runId)) return;
+  personalRunPolls.add(runId);
+  const max = cfg.maxRunPolls || 30;
+  try {
+    for (let count = 0; count < max; count += 1) {
+      const status = await personalClient.agentRun(runId);
+      const current = personalRuns.get(runId);
+      if (!current) return;
+      personalRuns.set(runId, { ...current, ...status });
+      renderPersonalRuns(current.groupId);
+      if (status.status !== 'processing') {
+        await loadPersonalMessages(current.groupId);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, cfg.pollIntervalMs || 2000));
+    }
+  } catch (_) {
+    const current = personalRuns.get(runId);
+    if (current) {
+      personalRuns.set(runId, { ...current, status: 'failed' });
+      renderPersonalRuns(current.groupId);
+    }
+  } finally {
+    personalRunPolls.delete(runId);
+  }
 }
 
 function selectedPersonalGroupId() {
@@ -297,9 +405,24 @@ async function sendPersonalRequest(groupId, outgoing) {
   try {
     const result = await personalClient.sendMessage(groupId, outgoing);
     chatState.markSendAccepted(groupId, outgoing.clientMessageId, result);
+    const agents = outgoing.mentionMemberIds.filter(
+      (memberId) =>
+        groupDetails.get(groupId)?.members?.find((member) => member.id === memberId)?.kind === 'agent'
+    );
+    for (const [index, runId] of (result.runIds || []).entries()) {
+      personalRuns.set(runId, {
+        id: runId,
+        groupId,
+        memberId: agents[index] || null,
+        status: 'processing',
+      });
+      pollPersonalAgentRun(runId);
+    }
     if (selectedPersonalGroupId() === groupId) {
       chatState.setDraft(groupId, '');
       input.value = '';
+      mentionComposers.get(groupId)?.update('', 0);
+      renderMentionUi();
     }
     setPetState('idle');
   } catch (error) {
@@ -324,11 +447,14 @@ async function retryPersonalMessage(clientMessageId) {
 async function sendPersonal(text) {
   const groupId = selectedPersonalGroupId();
   if (!groupId) return;
-  chatState.setDraft(groupId, text);
+  const composer = currentMentionComposer();
+  composer?.update(text, input.selectionStart ?? text.length);
+  const serialized = composer?.serialize() || { content: text, mentionMemberIds: [] };
+  chatState.setDraft(groupId, serialized.content);
   const outgoing = chatState.beginSend(groupId, {
     clientMessageId: `workpet-${crypto.randomUUID()}`,
-    content: text,
-    mentionMemberIds: [],
+    content: serialized.content,
+    mentionMemberIds: serialized.mentionMemberIds,
   });
   await sendPersonalRequest(groupId, outgoing);
 }
@@ -536,7 +662,26 @@ async function init() {
   });
   input.addEventListener('input', () => {
     const groupId = selectedPersonalGroupId();
-    if (groupId && chatState) chatState.setDraft(groupId, input.value);
+    if (groupId && chatState) {
+      chatState.setDraft(groupId, input.value);
+      currentMentionComposer()?.update(input.value, input.selectionStart ?? input.value.length);
+      renderMentionUi();
+    }
+  });
+  input.addEventListener('keydown', (event) => {
+    const composer = currentMentionComposer();
+    if (!composer?.candidates().length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      composer.moveActive(event.key === 'ArrowDown' ? 1 : -1);
+      renderMentionUi();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      applyMentionSnapshot(composer.chooseActive());
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      mentionPicker.classList.add('is-hidden');
+    }
   });
   msgList.addEventListener('click', (event) => {
     handleMarkdownLinkClick(event, (url) => {

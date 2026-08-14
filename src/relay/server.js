@@ -126,6 +126,14 @@ export function createRelayServer(options = {}) {
           const h = await userHandlers.groups(identity);
           return send(res, h.status, h.body);
         }
+        const agentRunMatch = /^\/v1\/user-agent-runs\/([^/]+)$/.exec(pathname);
+        if (req.method === 'GET' && agentRunMatch) {
+          const h = await userHandlers.agentRun(
+            identity,
+            decodeURIComponent(agentRunMatch[1])
+          );
+          return send(res, h.status, h.body);
+        }
         const messagesMatch = /^\/v1\/user-groups\/([^/]+)\/messages$/.exec(pathname);
         if (req.method === 'GET' && messagesMatch) {
           const h = await userHandlers.messages(

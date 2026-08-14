@@ -84,8 +84,11 @@
           <span>我的群组</span>
           <select id="groupSelect" class="input select-input"></select>
         </label>
+        <div id="runStatusList" class="run-status-list is-hidden" aria-live="polite"></div>
         <button id="loadMoreBtn" class="load-more is-hidden" type="button">加载更早消息</button>
         <div id="msgList" class="msg-list" aria-live="polite"></div>
+        <div id="mentionPicker" class="mention-picker is-hidden" role="listbox"></div>
+        <div id="mentionChips" class="mention-chips" aria-label="已提及成员"></div>
         <form id="composer" class="panel-foot">
           <input id="input" class="input" type="text" placeholder="对 WorkPanel 说点什么…" autocomplete="off" />
           <button id="sendBtn" class="send-btn" type="submit" aria-label="发送消息">

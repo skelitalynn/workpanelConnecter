@@ -17,8 +17,10 @@ const MEMBERS = {
   'group-alpha': [
     { id: 'member-alice', kind: 'user', displayName: 'Alice', isActive: true, authUserId: 'user-alice' },
     { id: 'member-carol', kind: 'user', displayName: 'Carol', isActive: true, authUserId: 'user-carol' },
+    { id: 'member-reviewer', kind: 'user', displayName: 'Reviewer', isActive: true, authUserId: 'user-reviewer' },
     { id: 'agent-reviewer', kind: 'agent', displayName: 'Reviewer', isActive: true },
     { id: 'agent-coder', kind: 'agent', displayName: 'Coder', isActive: true },
+    { id: 'agent-disabled', kind: 'agent', displayName: 'Disabled', isActive: false },
   ],
   'group-beta': [
     { id: 'member-bob', kind: 'user', displayName: 'Bob', isActive: true, authUserId: 'user-bob' },
@@ -92,6 +94,8 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
   let dedup = new Map();
   let sequence = 0;
   let nextMessageFailure = null;
+  let agentRunBehaviors = new Map();
+  let lastMessageRequest = null;
 
   function hasAccess(userId, groupId) {
     return permissions.get(userId)?.has(groupId) === true;
@@ -180,6 +184,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
 
       if (req.method === 'POST' && pathname === '/api/messages') {
         const body = await readJson(req);
+        lastMessageRequest = structuredClone(body);
         if (!hasAccess(user.id, body.groupId)) return json(res, 403, { error: 'forbidden' });
         const members = MEMBERS[body.groupId] || [];
         const sender = members.find(
@@ -217,7 +222,13 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
           if (member?.kind !== 'agent' || !member.isActive) continue;
           const runId = `fixture-run-${++sequence}`;
           runIds.push(runId);
-          runs.set(runId, { id: runId, groupId: body.groupId, agentMemberId: memberId, status: 'completed' });
+          runs.set(runId, {
+            id: runId,
+            groupId: body.groupId,
+            agentMemberId: memberId,
+            status: 'completed',
+            ...(agentRunBehaviors.get(memberId) || {}),
+          });
         }
         const result = { message, runIds };
         if (dedupKey) dedup.set(dedupKey, result);
@@ -244,6 +255,12 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
     failNextMessage(status = 503) {
       nextMessageFailure = status;
     },
+    setAgentRunBehavior(memberId, behavior) {
+      agentRunBehaviors.set(memberId, { ...behavior });
+    },
+    getLastMessageRequest() {
+      return lastMessageRequest ? structuredClone(lastMessageRequest) : null;
+    },
     reset() {
       permissions = initialPermissions();
       messages = initialMessages();
@@ -252,6 +269,8 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
       dedup = new Map();
       sequence = 0;
       nextMessageFailure = null;
+      agentRunBehaviors = new Map();
+      lastMessageRequest = null;
     },
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };

@@ -136,6 +136,11 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     return { status: result.idempotent ? 200 : 201, body: result };
   }
 
+  async function agentRun(identity, runId) {
+    const result = await messaging.getAgentRun(identity, runId);
+    return { status: 200, body: result };
+  }
+
   function revoke(identity) {
     revokeUserSession(database, identity.sessionId);
     return { status: 204, body: null };
@@ -149,6 +154,7 @@ export function createUserHandlers({ config, database, masterKey, adapter, messa
     group,
     messages,
     sendMessage,
+    agentRun,
     revoke,
   };
 }

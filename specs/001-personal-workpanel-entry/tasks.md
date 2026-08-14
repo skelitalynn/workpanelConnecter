@@ -119,18 +119,18 @@ description: "WorkPet 个人 WorkPanel 入口的依赖排序实施任务"
 
 ### Tests for User Story 3
 
-- [ ] T043 [P] [US3] 在 `scripts/personal-mentions-gate.js` 编写成员类型、失效成员、重名成员、普通用户提及、单/多 Agent 和部分失败契约测试
-- [ ] T044 [P] [US3] 在 `apps/workpet/tests/mentions.test.mjs` 编写 `@` 候选过滤、键盘选择、多提及、删除提及和正文序列化测试
-- [ ] T045 [P] [US3] 在 `scripts/no-stream-gate.js` 编写拒绝 delta/chunk/token 事件并只接受 processing/completed/failed 与最终群消息的测试
+- [x] T043 [P] [US3] 在 `scripts/personal-mentions-gate.js` 编写成员类型、失效成员、重名成员、普通用户提及、单/多 Agent 和部分失败契约测试
+- [x] T044 [P] [US3] 在 `apps/workpet/tests/mentions.test.mjs` 编写 `@` 候选过滤、键盘选择、多提及、删除提及和正文序列化测试
+- [x] T045 [P] [US3] 在 `scripts/no-stream-gate.js` 编写拒绝 delta/chunk/token 事件并只接受 processing/completed/failed 与最终群消息的测试
 
 ### Implementation for User Story 3
 
-- [ ] T046 [US3] 在 `src/relay/userMessaging.js` 校验 mention IDs 均属于当前群活跃成员，原样转发正文与成员 ID，不自动添加协调 Agent
-- [ ] T047 [US3] 在 `src/relay/workpanelUserAdapter.js` 实现多个 Agent run ID 的规范化和离散状态读取，过滤所有流式片段字段
-- [ ] T048 [US3] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 挂载 `/v1/user-agent-runs/{runId}` 并按群权限限制查询
-- [ ] T049 [P] [US3] 在 `apps/workpet/ui/mentions.js` 实现带 user/Agent 标识的成员候选、多人选择和稳定 member ID 序列化
-- [ ] T050 [US3] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 接入 mention picker、多个 Agent 独立处理/失败状态和最终消息展示
-- [ ] T051 [US3] 在 `scripts/personal-mentions-gate.js` 汇总 US3 端到端断言，并将无流式门禁加入 `package.json` 的 `test:personal-chat`
+- [x] T046 [US3] 在 `src/relay/userMessaging.js` 校验 mention IDs 均属于当前群活跃成员，原样转发正文与成员 ID，不自动添加协调 Agent
+- [x] T047 [US3] 在 `src/relay/workpanelUserAdapter.js` 实现多个 Agent run ID 的规范化和离散状态读取，过滤所有流式片段字段
+- [x] T048 [US3] 在 `src/relay/userHandlers.js` 和 `src/relay/server.js` 挂载 `/v1/user-agent-runs/{runId}` 并按群权限限制查询
+- [x] T049 [P] [US3] 在 `apps/workpet/ui/mentions.js` 实现带 user/Agent 标识的成员候选、多人选择和稳定 member ID 序列化
+- [x] T050 [US3] 在 `apps/workpet/ui/index.html`、`apps/workpet/ui/style.css` 和 `apps/workpet/ui/main.js` 接入 mention picker、多个 Agent 独立处理/失败状态和最终消息展示
+- [x] T051 [US3] 在 `scripts/personal-mentions-gate.js` 汇总 US3 端到端断言，并将无流式门禁加入 `package.json` 的 `test:personal-chat`
 
 **Checkpoint**: WorkPet 与 WorkPanel 群聊的真实 `@Agent` 语义一致，旧自动协调 Agent 行为不进入个人通道。
 

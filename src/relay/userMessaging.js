@@ -100,6 +100,15 @@ export function createUserMessaging({ database, adapter, now = () => new Date() 
     groupId,
     { clientMessageId, content, mentionMemberIds = [] }
   ) {
+    const groupState = await adapter.getAuthorizedGroup(identity, groupId);
+    const activeMemberIds = new Set(
+      (groupState.members || [])
+        .filter((member) => member.isActive === true)
+        .map((member) => String(member.id))
+    );
+    if (mentionMemberIds.some((memberId) => !activeMemberIds.has(String(memberId)))) {
+      throw new PersonalApiError('BAD_REQUEST', 'Mention member is not active in this group');
+    }
     const digest = messageDigest(groupId, content, mentionMemberIds);
     const currentTime = now();
     database
@@ -154,6 +163,20 @@ export function createUserMessaging({ database, adapter, now = () => new Date() 
         runIds: Array.isArray(upstream.runIds) ? upstream.runIds : [],
         idempotent: false,
       };
+      database.prepare('DELETE FROM user_agent_runs WHERE expires_at <= ?').run(currentTime.toISOString());
+      const runExpiry = new Date(
+        currentTime.getTime() + 7 * 24 * 60 * 60 * 1000
+      ).toISOString();
+      for (const runId of result.runIds) {
+        database
+          .prepare(
+            `INSERT INTO user_agent_runs (session_id, run_id, group_id, expires_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(session_id, run_id) DO UPDATE SET
+               group_id = excluded.group_id, expires_at = excluded.expires_at`
+          )
+          .run(identity.sessionId, runId, groupId, runExpiry);
+      }
       database
         .prepare(
           `UPDATE message_dedup SET status = 'accepted', wp_message_id = ?, result_json = ?
@@ -172,5 +195,16 @@ export function createUserMessaging({ database, adapter, now = () => new Date() 
     }
   }
 
-  return { listMessages, sendMessage };
+  async function getAgentRun(identity, runId) {
+    const reference = database
+      .prepare(
+        `SELECT group_id FROM user_agent_runs
+         WHERE session_id = ? AND run_id = ? AND expires_at > ?`
+      )
+      .get(identity.sessionId, runId, now().toISOString());
+    if (!reference) throw new PersonalApiError('NOT_FOUND');
+    return adapter.getAgentRun(identity, reference.group_id, runId);
+  }
+
+  return { listMessages, sendMessage, getAgentRun };
 }

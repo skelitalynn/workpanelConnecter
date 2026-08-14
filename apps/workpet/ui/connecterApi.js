@@ -146,6 +146,8 @@ export function createPersonalConnecterClient(cfg) {
         method: 'POST',
         body: JSON.stringify(outgoing),
       }),
+    agentRun: (runId) =>
+      request(`/v1/user-agent-runs/${encodeURIComponent(runId)}`),
     revoke: () => request('/v1/user-sessions/current/revoke', { method: 'POST' }),
   };
 }

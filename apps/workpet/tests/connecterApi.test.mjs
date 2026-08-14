@@ -35,6 +35,7 @@ const outgoing = {
 };
 await client.sendMessage('group-alpha', outgoing);
 await client.sendMessage('group-alpha', outgoing);
+await client.agentRun('run/with slash');
 
 assert.equal(requests[0].url, 'https://www.coffeecookie.online/v1/user-environments');
 assert.equal(requests[0].options.headers.Authorization, undefined);
@@ -49,4 +50,5 @@ assert.ok(
 );
 assert.deepEqual(JSON.parse(requests[7].options.body), outgoing);
 assert.deepEqual(JSON.parse(requests[8].options.body), outgoing);
+assert.ok(requests[9].url.endsWith('/v1/user-agent-runs/run%2Fwith%20slash'));
 console.log('WORKPET_CONNECTER_API_OK');
