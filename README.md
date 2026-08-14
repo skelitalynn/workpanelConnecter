@@ -50,3 +50,29 @@ npm run test:relay    # 中继门禁（开发 9080 → canary）
 - 代码写在仓库根 / `src/` / `bin/` / `apps/`；勿写入 `.linlis/agents/`
 - 实现 Owner：**cs**（codex 通道恢复前）
 - 勿 WP promote；勿默认打 prod
+
+## Spec Kit / 多 Agent 协作
+
+仓库已接入 GitHub Spec Kit `v0.16.3` 的 Codex skills 集成。后续中大型功能以 `specs/<NNN-feature>/` 为单一功能规格入口；现有 `docs/` 是架构与历史决策基线，只引用、不复制。
+
+推荐工作流：
+
+```text
+$speckit-specify
+$speckit-clarify      # 需求存在歧义时
+$speckit-plan
+$speckit-tasks
+$speckit-analyze
+$speckit-implement
+$speckit-converge
+```
+
+项目原则见 [`.specify/memory/constitution.md`](.specify/memory/constitution.md)。Codex skills 位于 `.agents/skills/`，应随仓库提交，供所有 Agent 使用。
+
+新机器安装相同版本的管理 CLI：
+
+```powershell
+python -m pip install --user uv
+python -m uv tool install specify-cli --from git+https://github.com/github/spec-kit.git@v0.16.3
+specify integration status
+```
