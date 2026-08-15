@@ -262,13 +262,27 @@ export function createUserMessaging({ database, adapter, now = () => new Date() 
     if (!Number.isInteger(eventLimit) || eventLimit < 1 || eventLimit > 200) {
       throw new PersonalApiError('BAD_REQUEST', 'Invalid sync limit');
     }
-    const groups = await adapter.listAuthorizedGroups(identity);
+    let groups = await adapter.listAuthorizedGroups(identity);
+    const stateEvents = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await collectSync(identity, groups, eventLimit, stateEvents);
+      } catch (error) {
+        if (error?.code !== 'GROUP_FORBIDDEN' && error?.code !== 'NOT_FOUND') throw error;
+        adapter.invalidatePermissionCache?.(identity);
+        groups = await adapter.listAuthorizedGroups(identity);
+        stateEvents.push({ type: 'permissions.changed' });
+      }
+    }
+    return collectSync(identity, groups, eventLimit, stateEvents);
+  }
+
+  async function collectSync(identity, groups, eventLimit, stateEvents) {
     const authorizedIds = new Set(groups.map((group) => String(group.id)));
     const existingRows = database
       .prepare('SELECT * FROM session_group_cursors WHERE session_id = ?')
       .all(identity.sessionId);
     const rowByGroup = new Map(existingRows.map((row) => [String(row.group_id), row]));
-    const stateEvents = [];
 
     for (const row of existingRows) {
       if (authorizedIds.has(String(row.group_id))) continue;

@@ -178,7 +178,9 @@ async function runChannelIsolation() {
       outOfScope.status === 404 || outOfScope.status === 401 || outOfScope.status === 405
     );
   } finally {
-    relay.close();
+    await new Promise((resolve, reject) => {
+      relay.close((error) => (error ? reject(error) : resolve()));
+    });
     closeDb();
     await fixture.close();
   }
@@ -246,10 +248,10 @@ try {
   await runLiveSdkIfRequested();
   const ok = checks.every((c) => c.ok);
   console.log(ok ? '\nWORKPET_GATE_OK' : '\nWORKPET_GATE_FAIL');
-  process.exit(ok ? 0 : 1);
+  process.exitCode = ok ? 0 : 1;
 } catch (e) {
   console.error('\nWORKPET_GATE_FAIL —', e.message);
   if (e.body) console.error(JSON.stringify(e.body));
   if (e.stack) console.error(e.stack);
-  process.exit(1);
+  process.exitCode = 1;
 }

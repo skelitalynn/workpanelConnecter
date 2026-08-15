@@ -166,6 +166,10 @@ export function createWorkPanelUserAdapter({
     return groups;
   }
 
+  function invalidatePermissionCache(identity) {
+    permissionCache.delete(cacheKey(identity));
+  }
+
   async function getAuthorizedGroup(identity, groupId) {
     return request(identity, `/api/groups/${encodeURIComponent(groupId)}`);
   }
@@ -286,6 +290,7 @@ export function createWorkPanelUserAdapter({
   return {
     login,
     listAuthorizedGroups,
+    invalidatePermissionCache,
     getAuthorizedGroup,
     listMessages,
     listGroupMembers,
