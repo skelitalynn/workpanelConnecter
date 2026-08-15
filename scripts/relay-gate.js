@@ -56,6 +56,13 @@ async function main() {
       group: '灰度测试',
       coordinatorAgentName: 'Cursor Agent',
     },
+    personalAccess: {
+      defaultEnvironmentId: '8080',
+      sessionTtlSeconds: 604800,
+      environments: {
+        '8080': { baseUrl: 'http://127.0.0.1:65500', role: 'production' },
+      },
+    },
     pets: [
       {
         id: 'pet-gate',
@@ -96,10 +103,12 @@ async function main() {
   process.env.CONNECTER_RELAY_PORT = String(PORT);
   process.env.CONNECTER_RELAY_HOST = '127.0.0.1';
 
+  const masterKey = Buffer.alloc(32, 13);
   const { server } = await listenRelay({
     configPath: cfgPath,
     dbPath,
     resume: false,
+    masterKey,
   });
 
   const base = `http://127.0.0.1:${PORT}`;
@@ -119,6 +128,19 @@ async function main() {
     assert(inst.status === 200, 'instances');
     assert(inst.body.instances.length === 2, '2 agent_instances for 2 groups');
 
+    const personalMe = await jsonFetch(`${base}/v1/user-me`, {
+      headers: { authorization: `Bearer ${PET_TOKEN}` },
+    });
+    assert(personalMe.status === 401, 'personal /v1/user-me rejects pet token');
+    const personalGroups = await jsonFetch(`${base}/v1/user-groups`, {
+      headers: { authorization: `Bearer ${PET_TOKEN}` },
+    });
+    assert(personalGroups.status === 401, 'personal /v1/user-groups rejects pet token');
+    const scoped = await jsonFetch(`${base}/v1/user-groups/anywhere/attachments`, {
+      headers: { authorization: `Bearer ${PET_TOKEN}` },
+    });
+    assert(scoped.status === 401 || scoped.status === 404, 'no attachment personal route');
+
     // prod forbidden
     const prod = await jsonFetch(`${base}/v1/chat`, {
       method: 'POST',
@@ -127,46 +149,63 @@ async function main() {
     });
     assert(prod.status === 403, 'prod forbidden');
 
-    // canary chat
-    const msgId = `msg_gate_${randomUUID()}`;
-    const chat = await jsonFetch(`${base}/v1/chat`, {
-      method: 'POST',
-      headers: petHeaders,
-      body: JSON.stringify({
-        id: msgId,
-        group: '灰度测试',
-        prompt: `Phase1.5 relay-gate ${new Date().toISOString()} — 请仅确认收到，勿深层委派。`,
-      }),
-    });
-    if (chat.status !== 200 || chat.body.status !== 'accepted') {
-      console.error(chat);
-      throw new Error('canary chat failed — is WP :8081 up? ' + (chat.body?.error || ''));
+    let msgId = null;
+    let runIds = [];
+    if (process.env.RELAY_LIVE === '1') {
+      msgId = `msg_gate_${randomUUID()}`;
+      const chat = await jsonFetch(`${base}/v1/chat`, {
+        method: 'POST',
+        headers: petHeaders,
+        body: JSON.stringify({
+          id: msgId,
+          group: '灰度测试',
+          prompt: `Phase1.5 relay-gate ${new Date().toISOString()} — 请仅确认收到，勿深层委派。`,
+        }),
+      });
+      if (chat.status !== 200 || chat.body.status !== 'accepted') {
+        console.error(chat);
+        throw new Error('canary chat failed — is WP :8081 up? ' + (chat.body?.error || ''));
+      }
+      assert(chat.body.messageId === msgId, 'messageId echo');
+      assert(Array.isArray(chat.body.runIds), 'runIds');
+      runIds = chat.body.runIds;
+
+      const poll = await jsonFetch(`${base}/v1/messages?since=0&group=${encodeURIComponent('灰度测试')}`, {
+        headers: { authorization: `Bearer ${PET_TOKEN}` },
+      });
+      assert(poll.status === 200, 'poll');
+      assert(poll.body.messages.some((m) => m.id === msgId), 'poll sees up message');
+      assert(
+        poll.body.messages.some((m) => m.direction === 'down'),
+        'poll sees down ack'
+      );
+
+      const again = await jsonFetch(`${base}/v1/chat`, {
+        method: 'POST',
+        headers: petHeaders,
+        body: JSON.stringify({
+          id: msgId,
+          group: '灰度测试',
+          prompt: 'duplicate should not double-send',
+        }),
+      });
+      assert(again.status === 200 && again.body.idempotent === true, 'idempotent');
+    } else {
+      const localChat = await jsonFetch(`${base}/v1/chat`, {
+        method: 'POST',
+        headers: petHeaders,
+        body: JSON.stringify({
+          id: `msg_local_${randomUUID()}`,
+          group: '灰度测试',
+          prompt: 'legacy pet token still accepted by /v1/chat',
+        }),
+      });
+      assert(
+        localChat.status !== 401 && localChat.status !== 403,
+        'legacy pet token still authorized for /v1/chat'
+      );
+      console.log('RELAY_LIVE unset — skipped real :8081 send; pet token was accepted by /v1/chat');
     }
-    assert(chat.body.messageId === msgId, 'messageId echo');
-    assert(Array.isArray(chat.body.runIds), 'runIds');
-
-    // poll echo
-    const poll = await jsonFetch(`${base}/v1/messages?since=0&group=${encodeURIComponent('灰度测试')}`, {
-      headers: { authorization: `Bearer ${PET_TOKEN}` },
-    });
-    assert(poll.status === 200, 'poll');
-    assert(poll.body.messages.some((m) => m.id === msgId), 'poll sees up message');
-    assert(
-      poll.body.messages.some((m) => m.direction === 'down'),
-      'poll sees down ack'
-    );
-
-    // idempotent
-    const again = await jsonFetch(`${base}/v1/chat`, {
-      method: 'POST',
-      headers: petHeaders,
-      body: JSON.stringify({
-        id: msgId,
-        group: '灰度测试',
-        prompt: 'duplicate should not double-send',
-      }),
-    });
-    assert(again.status === 200 && again.body.idempotent === true, 'idempotent');
 
     // dead letter path
     const dead = await jsonFetch(`${base}/v1/chat`, {
@@ -200,9 +239,12 @@ async function main() {
           at: new Date().toISOString(),
           phase: '1.5',
           messageId: msgId,
-          runIds: chat.body.runIds,
+          runIds,
           instances: inst.body.instances.length,
-          note: 'sqlite+config pets+poll+idempotent+deadletter+revoke; canary live',
+          note:
+            process.env.RELAY_LIVE === '1'
+              ? 'sqlite+config pets+poll+idempotent+deadletter+revoke; canary live'
+              : 'sqlite+config pets+channel isolation+deadletter+revoke; live 8081 skipped',
         },
         null,
         2

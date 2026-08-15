@@ -190,9 +190,9 @@ description: "WorkPet 个人 WorkPanel 入口的依赖排序实施任务"
 
 **Purpose**: 完成兼容回归、文档统一、性能与获批验证入口验收。
 
-- [ ] T070 [P] 更新 `docs/workpet-connecter-design.md`，以个人账号/多群/用户选择 Agent 替代固定群和自动协调 Agent 的旧默认，并保留旧模式兼容说明
-- [ ] T071 [P] 更新 `docs/workconnector-system-design.md` 和 `docs/scheduling-boundaries.md`，明确 `8080=正式生产`、`8081=灰度验证`、WorkPet 默认 `8080`，并保持旧 `prod/canary` 兼容映射一致
-- [ ] T072 [P] 更新 `README.md` 和 `apps/workpet/config.example.json`，说明新版登录流程且移除让用户手填静态 token/group/agent 的默认步骤
+- [x] T070 [P] 更新 `docs/workpet-connecter-design.md`，以个人账号/多群/用户选择 Agent 替代固定群和自动协调 Agent 的旧默认，并保留旧模式兼容说明
+- [x] T071 [P] 更新 `docs/workconnector-system-design.md` 和 `docs/scheduling-boundaries.md`，明确 `8080=正式生产`、`8081=灰度验证`、WorkPet 默认 `8080`，并保持旧 `prod/canary` 兼容映射一致
+- [x] T072 [P] 更新 `README.md` 和 `apps/workpet/config.example.json`，说明新版登录流程且移除让用户手填静态 token/group/agent 的默认步骤
 - [ ] T073 在 `scripts/workpet-gate.js` 和 `scripts/relay-gate.js` 增加新旧通道及第一版范围回归，确认静态 pet token 旧接口仍可运行、个人路由不接受旧 token、未注册开机自启项，并且 UI/API 不暴露群管理、附件、搜索、编辑、删除或表情回应入口
 - [ ] T074 在 `scripts/personal-performance-gate.js` 验证 2–3 个并发用户、全群 2 秒轮询、95% 五秒可见、权限缓存不超过 60 秒、历史首屏 3 秒内可交互，并记录 60 秒登录人工验收步骤
 - [ ] T075 按 `specs/001-personal-workpanel-entry/quickstart.md` 运行全部本地门禁，并把命令、结果、时间和未验证项记录到 `specs/001-personal-workpanel-entry/evidence/local-validation.md`
