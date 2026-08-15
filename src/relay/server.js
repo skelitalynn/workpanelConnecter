@@ -84,7 +84,10 @@ export function createRelayServer(options = {}) {
     : null;
   const userAdapter = personalEnabled
     ? options.userAdapter ||
-      createWorkPanelUserAdapter({ environments: config.personalAccess.environments })
+      createWorkPanelUserAdapter({
+        environments: config.personalAccess.environments,
+        permissionCacheTtlSeconds: config.personalAccess.permissionCacheTtlSeconds,
+      })
     : null;
   const userHandlers = personalEnabled
     ? createUserHandlers({

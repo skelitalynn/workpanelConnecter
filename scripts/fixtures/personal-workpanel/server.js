@@ -104,6 +104,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
   let nextMessageFailure = null;
   let agentRunBehaviors = new Map();
   let lastMessageRequest = null;
+  let groupListCount = 0;
 
   function hasAccess(userId, groupId) {
     return permissions.get(userId)?.has(groupId) === true;
@@ -134,6 +135,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
         return json(res, 200, { sub: user.id, username: user.username, isAdmin: false });
       }
       if (req.method === 'GET' && pathname === '/api/groups') {
+        groupListCount += 1;
         const visible = GROUPS.filter((group) => hasAccess(user.id, group.id)).map((group) => ({
           ...group,
           unreadCount: unread.get(`${user.id}:${group.id}`) || 0,
@@ -278,6 +280,9 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
     setAgentRunBehavior(memberId, behavior) {
       agentRunBehaviors.set(memberId, { ...behavior });
     },
+    groupListCount() {
+      return groupListCount;
+    },
     getLastMessageRequest() {
       return lastMessageRequest ? structuredClone(lastMessageRequest) : null;
     },
@@ -314,6 +319,7 @@ export async function startPersonalWorkPanelFixture({ host = '127.0.0.1', port =
       nextMessageFailure = null;
       agentRunBehaviors = new Map();
       lastMessageRequest = null;
+      groupListCount = 0;
     },
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };

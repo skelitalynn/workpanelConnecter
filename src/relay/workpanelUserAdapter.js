@@ -76,8 +76,20 @@ function normalizeSyncResult(result) {
   return { nextCursor: String(result?.nextCursor || ''), events };
 }
 
-export function createWorkPanelUserAdapter({ environments, http, eventSource } = {}) {
+export function createWorkPanelUserAdapter({
+  environments,
+  http,
+  eventSource,
+  permissionCacheTtlSeconds = 60,
+  now = () => Date.now(),
+} = {}) {
   const client = http || { requestJson: requestWorkPanelJson };
+  const ttlMs = Math.min(60, Math.max(1, Number(permissionCacheTtlSeconds) || 60)) * 1000;
+  const permissionCache = new Map();
+
+  function cacheKey(identity) {
+    return `${identity.sessionId || identity.wpUserId}:${identity.environmentId}`;
+  }
 
   function environment(environmentId) {
     const selected = environments?.[environmentId];
@@ -144,8 +156,13 @@ export function createWorkPanelUserAdapter({ environments, http, eventSource } =
   }
 
   async function listAuthorizedGroups(identity) {
+    const key = cacheKey(identity);
+    const cached = permissionCache.get(key);
+    const ts = now();
+    if (cached && cached.expiresAt > ts) return cached.groups;
     const groups = await request(identity, '/api/groups');
     if (!Array.isArray(groups)) throw new PersonalApiError('UPSTREAM_UNAVAILABLE');
+    permissionCache.set(key, { groups, expiresAt: ts + ttlMs });
     return groups;
   }
 

@@ -21,6 +21,7 @@
     "gate:workpet": "node scripts/workpet-gate.js",
     "test:personal-session": "node scripts/personal-session-unit.js && node scripts/personal-session-gate.js && node scripts/personal-session-lifecycle-gate.js && node scripts/secret-leak-gate.js && node apps/workpet/tests/sessionStore.test.mjs && node apps/workpet/tests/chatState.test.mjs && node apps/workpet/tests/connecterApi.test.mjs",
     "test:personal-chat": "node scripts/personal-chat-gate.js && node scripts/personal-mentions-gate.js && node scripts/personal-sync-gate.js && node scripts/no-stream-gate.js && node apps/workpet/tests/chatState.test.mjs && node apps/workpet/tests/connecterApi.test.mjs && node apps/workpet/tests/markdown.test.mjs && node apps/workpet/tests/chatView.test.mjs && node apps/workpet/tests/mentions.test.mjs && node apps/workpet/tests/notifications.test.mjs",
+    "test:personal-performance": "node scripts/personal-performance-gate.js",
     "test:e2e-resume": "node scripts/e2e-resume-test.js",
     "test:relay-unit": "node scripts/relay-unit-smoke.js"
   },
