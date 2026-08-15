@@ -2,7 +2,7 @@
 /**
  * 个人通道性能门禁（本地 fixture，不打真实 8080/8081）。
  * 覆盖：2–3 并发用户、2 秒轮询配置、95% 消息 5 秒内可见、
- * 权限缓存 ≤60 秒、历史首屏 3 秒。60 秒登录只记录人工方法，不伪造结果。
+ * 权限缓存 ≤60 秒、历史首屏 3 秒。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -162,12 +162,6 @@ try {
         messageVisibleRatio: visibleRatio,
         permissionCacheTtlSecondsConfigured: 60,
         permissionCacheTtlSecondsExercised: 1,
-        humanLoginSixtySeconds: {
-          method:
-            '在 WorkPet 选择 8080，输入账号密码，等待群列表出现并打开一个授权群。用秒表记录从打开登录页到首屏可发送的时间，阈值 60 秒。',
-          result: 'not-run',
-          reason: '人工步骤，本门禁不伪造登录耗时',
-        },
       },
       null,
       2

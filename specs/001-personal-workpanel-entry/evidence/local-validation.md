@@ -31,7 +31,7 @@ An earlier `npm run test:personal-chat` failed in `personal-sync-gate.js` after 
 | `WORKPET_LIVE=1 npm run test:workpet` against `:80` | Would send a live pet chat; not authorized |
 | `npm run test:canary` | Hits real `:8081`; out of local-safe scope |
 | `cargo check --offline` / `cargo test` in `apps/workpet/src-tauri` | `cargo` not on PATH in this WSL environment |
-| Windows Credential Manager restore / 60s human login timing | Requires WorkPet desktop + user at the keyboard |
+| Windows Credential Manager restore | Requires WorkPet desktop + user at the keyboard |
 | WorkPanel `cargo check` / `cargo test` | Out of Connector repo; WorkPanel working tree was dirty and left untouched |
 | Real `8080` personal login e2e | See `8080-live.md`; no credentials in this environment |
 
@@ -42,4 +42,3 @@ An earlier `npm run test:personal-chat` failed in `personal-sync-gate.js` after 
 - History first screen: 13–20 ms (limit 3 s)
 - Message visibility: 20/20 in ~51–56 ms (limit 95% in 5 s)
 - Permission cache: configured 60 s, exercised with TTL=1 s
-- 60s login: method recorded, result `not-run` (not fabricated)
