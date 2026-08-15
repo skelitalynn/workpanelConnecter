@@ -1,9 +1,5 @@
 {
-  "connecterBaseUrl": "http://YOUR_SERVER_IP:80",
-  "token": "REPLACE_WITH_PET_TOKEN_FROM_RELAY_CONFIG",
-  "env": "canary",
-  "group": "灰度测试",
-  "agent": "Cursor Agent",
+  "connecterBaseUrl": "https://YOUR_CONNECTOR_HOST",
   "pollIntervalMs": 2000,
   "maxRunPolls": 30,
   "ui": {

@@ -30,6 +30,7 @@ Adapter 不接受客户端覆盖 `wpUserId` 或任意指定发送者。Connector
 - 非管理员查询由 `get_groups_for_user(conn, claims.sub)` 过滤，只包含通过 `auth_user_id` 关联的活跃用户成员所在且未隐藏的群组。
 - `GET /api/groups/{id}`：调用 `require_group_access` 后返回 `GroupState`，包括 `group`、`members`、最近消息、runs、`messagesHasMore` 和 `messagesTotal`。
 - **副作用**：读取群详情会调用 `mark_group_read` 清除该群未读。因此只允许在用户主动打开群聊时调用，禁止作为后台轮询接口。
+- `GET /api/groups/{group_id}/members`：群权限检查后返回只读成员列表，**不**改变未读。后台同步用此接口解析发送者显示名，不得改用群详情。
 
 ### Message history
 
@@ -54,10 +55,9 @@ Adapter 不接受客户端覆盖 `wpUserId` 或任意指定发送者。Connector
 
 ### Incremental events
 
-- `GET /ws?token=<JWT>`：WorkPanel WebSocket；认证中间件也接受 query token。
-- 事件包括 `message_created`、`member_added`、`member_removed`、`member_updated`、`run_status`、presence/heartbeat 等。
-- WorkPanel 广播通道本身是全局的，WebSocket handler 未按群过滤。Connector **必须**依据最新授权群 ID 白名单过滤后才可向 WorkPet 暴露事件。
-- WorkPanel 没有已确认的“cursor 之后跨群增量 REST API”。因此 Connector 对 WorkPet 提供自己的短期事件游标；上游采用 WebSocket 事件提示，并在重连或权限变化时用授权 REST 接口重新同步摘要。
+- WorkPanel 提供 `GET /ws?token=<JWT>`，但 **Connector 当前实现未接入上游 WebSocket**。
+- 后台同步对每个授权群用只读 REST 合成游标：`GET /api/groups`（未读/权限）+ `GET /api/groups/{id}/members`（发送者姓名）+ `GET /api/groups/{id}/messages`（`beforeCreatedAt`/`beforeId` 向后翻到会话游标之后）。
+- Connector 向 WorkPet 暴露自己的短期 `/v1/user-sync` 游标；不要把实现描述成已维护上游 WS。
 - 禁止为后台同步调用群详情，因为它会误清未读。
 
 ### Agent run status and non-streaming rule
@@ -86,17 +86,18 @@ Adapter 不接受客户端覆盖 `wpUserId` 或任意指定发送者。Connector
 |---|---|---|---|
 | current user | `GET /api/auth/verify` | — | Bearer JWT；返回 `sub/username/isAdmin` |
 | groups | `GET /api/groups` | 无分页 | 非管理员按 `claims.sub` 过滤 |
-| group detail/members | `GET /api/groups/{id}` | 最近消息 + `messagesHasMore` | 检查群权限；读取会清未读 |
+| group detail | `GET /api/groups/{id}` | 最近消息 + `messagesHasMore` | 检查群权限；读取会清未读；仅用户打开群聊 |
+| members | `GET /api/groups/{id}/members` | 无分页 | 检查群权限；**不清未读**；后台同步用 |
 | history | `GET /api/groups/{id}/messages` | `beforeCreatedAt + beforeId + limit` | 检查群权限 |
 | send | `POST /api/messages` | — | 检查群权限与 sender 所属用户 |
 | read | `PUT /api/groups/{id}/read` | 群级当前时间 | 检查群权限 |
-| incremental events | `GET /ws?token=...` | 上游无 REST cursor | 全局广播；Connector 必须按授权群过滤 |
+| incremental events | 授权群 REST 合成游标（非 WS） | Connector 自建 `/v1/user-sync` cursor | 按最新授权群过滤；未实现上游 WebSocket |
 | run status | `GET /api/groups/{id}/runs`、`/runs/active` | 按上游响应 | Connector 必须先验证群权限 |
 
 ## Implementation consequences
 
 1. WorkPet 继续每 2 秒轮询 Connector 的 `/v1/user-sync`，不直接连接 WorkPanel WebSocket。
-2. Connector 为有效个人会话维护上游 WebSocket 或等价共享连接，把通过授权过滤的离散事件放入短期事件缓冲区。
-3. 权限列表最多缓存 60 秒；成员移除或群权限变化事件到达时立即失效缓存。
+2. Connector 用授权群 REST 合成增量（groups + members + messages after cursor），放入短期事件缓冲区。
+3. 权限列表最多缓存 60 秒；缓存过期后重新拉取 `GET /api/groups`。
 4. 用户主动打开群聊才读取群详情并同步已读；后台提醒不得改变 WorkPanel 未读状态。
-5. WebSocket 重连后重新拉取群摘要并更新权限；不把完整历史永久复制到 Connector。
+5. 不把完整历史永久复制到 Connector。

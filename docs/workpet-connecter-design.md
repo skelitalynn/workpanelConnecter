@@ -1,26 +1,34 @@
 # WorkPet × Connecter 中继 — 设计稿
 
-> 日期：2026-08-05  
-> 状态：**cs 代决冻结**（操作者疲惫授权「你自己分析」；若次日有异议可改 D10–D12）  
-> 相关：`architecture.md` · `scheduling-boundaries.md` · canary 联调记录
+> 日期：2026-08-05；现行产品默认更新：2026-08-15  
+> 状态：**个人 WorkPanel 入口为当前默认**；下方 D1–D22 仍是中继拓扑与 Live2D 历史决策。D2/D13 与「默认 canary」不再作为产品默认。  
+> 相关：`architecture.md` · `scheduling-boundaries.md` · `specs/001-personal-workpanel-entry/`
+
+## 现行默认（个人账号入口）
+
+- WorkPet 用 **WorkPanel 登录页同一账号** 登录 Connector，只能看到该账号已有权限的群组。
+- 用户在 WorkPet 内切换授权群；**Agent 仅在用户显式 `@Agent` 时运行**，不再自动绑定协调/值班 Agent。
+- 环境语义：`8080` = 正式生产（WorkPet **默认**），`8081` = 灰度验证（用户显式选择）。旧配置名 `prod`/`canary` 只作为兼容别名。
+- 默认配置只需要 Connector **HTTPS** 地址；不要让用户手填静态 pet token、固定群或固定 Agent。
+- 旧通道（`relay.json` `pets[].token` + 固定群 + 协调 Agent）仅在 WorkPet `legacyMode=true` 时启用，用于兼容已有 pet token 部署。
 
 ## 1. 已锁定决策
 
 | # | 决策 |
 |---|------|
 | D1 | UI 形态：透明置顶的 Live2D 悬浮桌宠（WorkPet）；原「猫猫球」仅保留为加载失败时的静态降级 |
-| D2 | MVP 对话：固定绑一个 WP 群的协调/值班 Agent |
+| D2 | **现行**：个人账号 + 多授权群 + 用户显式选择/提及 Agent。**兼容**：旧 pet token 仍可固定绑一个 WP 群的协调/值班 Agent |
 | D3 | WorkPet 跑在用户自己的桌面（Win/macOS） |
 | D4 | **不走 SSH 隧道**；桌宠 ↔ 服务器 **HTTPS** |
 | D5 | 拓扑：`WorkPet → Connecter`，`WorkPanel → Connecter`；Connecter 为服务器上**单独端口**的稳定中继 |
-| D6 | Connecter **自身不做生产/灰度双槽**；它是稳定中继，配置里登记多个 WP 后端（如 prod / canary）供路由 |
+| D6 | Connecter **自身不做生产/灰度双槽**；它是稳定中继，配置里登记多个 WP 后端。现行键为 `8080`/`8081`，旧 `prod`/`canary` 为兼容别名 |
 | D7 | Connecter 核仍「只做调度/中继、不做业务」；桌宠动画/IM 壳不进调度核 |
 | D8 | **Connecter 占用服务器 :80**（群确认 2026-08-05）；角色仅为中继，使 WorkPet 与 WorkPanel 都能连上它 |
 | D9 | WorkPet = 桌宠；不要求 Connecter 自带 GUI |
 | D10 | **MVP 只做** `WorkPet → Connecter(:80) → WorkPanel`；`WorkPanel → Connecter` 登记/回调放二期 |
 | D11 | **TLS**：MVP 中继对外先 **HTTP :80**（T1）；上桌面公网前再加 **外层 443→80**（T2）。不做进程内 TLS@80（T3） |
 | D12 | WorkPet **同仓** `apps/workpet`（与中继契约一起演进） |
-| D13 | **注册形态 = 配置式**（2026-08-06 root 确认）：`relay.json.pets` 登记 pet→多群→多 agent 实例，启动即生效；动态注册+审批二期（系统设计 N1） |
+| D13 | **现行注册**：个人会话由 WorkPanel 登录签发短期 Connector token。**兼容**：`relay.json.pets` 仍可登记 pet→多群→多 agent 实例（系统设计 N1） |
 | D14 | **回显 = 轮询**（2026-08-06 root 确认）：`GET /v1/messages?since=` 游标续拉；WS 二期（系统设计 N2） |
 | D15 | **持久化 = SQLite 落盘（MVP 即做）**（2026-08-06 root 确认）：messages/runs/agent_instances/sessions/delivery_log，WAL，重启可恢复（系统设计 N3） |
 | D16 | **:80 落地方式 = nginx 反代共存（方案 B）**（2026-08-06 root 拍板）：nginx 保留 :80（homepage/WorkPanel 域名共存），`/v1/*` 反代 → Connecter 本机 **:9080**（systemd）；对外仍以 :80 可达，满足 D8「Connecter 占 80」意图；附带收益：免 root 绑 80/setcap；T2 时 443 反代同路径 |
@@ -40,18 +48,19 @@
   WorkPet (桌面) ──►│  Connecter 中继（稳定单实例 · :80）   │
                     │                                      │
   WorkPanel* ──────►│   路由表：env 名 → WP baseUrl         │
-  (prod / canary …) │   例：prod → :8080，canary → :8081    │
+  (8080 / 8081 …)   │   例：8080 → :8080，8081 → :8081     │
                     └──────────────────────────────────────┘
 
-* WorkPanel 仍按现有双槽部署；Connecter 只「认识」它们，不为自己再开一套 prod/canary 发布槽。
+* WorkPanel 仍按现有双槽部署；Connecter 只「认识」它们，不为自己再开一套发布槽。
 * 链路目标：双方都能连上 Connecter；Connecter 只做中继，不做业务。
+* 兼容别名：`prod` → `8080`，`canary` → `8081`。
 ```
 
 ### 2.1 角色
 
 | 组件 | 位置 | 职责 |
 |------|------|------|
-| **WorkPet** | 用户桌面 | Live2D 角色、输入输出、本地配置（Connecter URL + 默认 env/群/Agent + 模型配置） |
+| **WorkPet** | 用户桌面 | Live2D 角色、个人登录、多授权群聊天；本地默认只配 Connector HTTPS 与模型；旧模式才写 token/群/Agent |
 | **Connecter 中继** | 服务器 | HTTPS API：鉴权、选 WP 环境、dispatch、查询 run/消息摘要、调度日志 |
 | **WorkPanel** | 服务器（多实例） | 真正的群与 Agent 运行时；被 Connecter 调用，也可主动回调/上报到 Connecter（若需要） |
 
@@ -63,16 +72,22 @@
 ```json
 {
   "listen": { "host": "0.0.0.0", "port": 80 },
+  "personalAccess": {
+    "defaultEnvironmentId": "8080",
+    "environments": {
+      "8080": { "baseUrl": "http://127.0.0.1:8080", "role": "production" },
+      "8081": { "baseUrl": "http://127.0.0.1:8081", "role": "canary" }
+    }
+  },
   "backends": {
     "canary": { "baseUrl": "http://127.0.0.1:8081", "kind": "workpanel" },
     "prod":   { "baseUrl": "http://127.0.0.1:8080", "kind": "workpanel" }
-  },
-  "defaults": { "env": "canary", "group": "灰度测试", "coordinatorAgentName": "Cursor Agent" }
+  }
 }
 ```
 
-- WorkPet / 调用方请求带 `env=canary|prod`（或省略用 default）。  
-- **硬约束建议**：WorkPet 默认只允许 `canary`；指向 `prod` 需显式配置 + 更强鉴权（避免桌宠误伤生产群）。
+- 个人通道请求带 `environmentId=8080|8081`（省略则默认 `8080`）。  
+- 旧 pet 通道仍可带 `env=canary|prod`。`allowProdFromPet=false` 只约束旧 pet token，不阻止个人账号登录默认 `8080`。
 
 ## 3. 与现有 Connecter MVP 的关系
 
@@ -94,8 +109,9 @@
 ```text
 WorkPet ──► http(s)://<server>:80/   ─┐
 WorkPanel ─► http(s)://<server>:80/   ─┴► Connecter 中继
-                                         ├─ route env=canary → 127.0.0.1:8081
-                                         └─ route env=prod   → 127.0.0.1:8080
+                                         ├─ 个人默认 8080 → 127.0.0.1:8080
+                                         ├─ 显式 8081     → 127.0.0.1:8081
+                                         └─ 旧 pet 别名 canary/prod 同上
 ```
 
 ### 4.1 TLS 落点（已代决）
@@ -113,7 +129,7 @@ WorkPanel ─► http(s)://<server>:80/   ─┴► Connecter 中继
 - 绑 :80 通常需要 root 或 `cap_net_bind_service`。
 - 若机上已有服务占 80，部署前必须迁走或改冲突方（**Connecter 优先占 80** 为产品决议）。
 - Connecter **不为自己**再开 8080/8081 式产/灰槽。
-- WorkPet 默认 `env=canary`；`prod` 需显式打开。
+- WorkPet 个人通道默认 `8080`；`8081` 需用户在登录页显式选择。
 
 ## 5. API 草图（中继对外，非最终）
 
@@ -134,8 +150,8 @@ WorkPanel → Connecter：用于跨实例协同时的登记/回调（阶段后�
 ## 6. WorkPet Live2D 桌宠
 
 1. 收起态显示完整 Live2D 角色；点击角色触发动作，点击聊天按钮展开聊天。  
-2. 配置：Connecter base URL、token、默认 `env=canary`、群、Agent，以及可选 Live2D 模型路径/缩放/位置。  
-3. 发送走 `POST /v1/chat`；先显示「已受理」；轮询 run/消息做简易回显。  
+2. 默认配置：仅 Connecter HTTPS 地址，以及可选 Live2D 模型路径/缩放/位置。用户用 WorkPanel 账号登录后选择授权群并显式 `@Agent`。  
+3. 个人通道发送走 `/v1/user-groups/{id}/messages`，每 2 秒轮询 `/v1/user-sync`；旧 `legacyMode` 仍走 `POST /v1/chat` + `GET /v1/messages`。  
 4. `idle/thinking/speaking/error` 驱动模型动作与 UI 状态；模型不含对应动作时回退 Idle。  
 5. WebGL、Cubism Core 或模型资源失败时自动显示静态 SVG，不阻断聊天。  
 
@@ -146,7 +162,8 @@ WorkPanel → Connecter：用于跨实例协同时的登记/回调（阶段后�
 - Connecter 生产/灰度双进程、双端口自发布槽  
 - SSH 隧道作为正式链路  
 - WorkPet 直连 WorkPanel（绕过中继）  
-- 桌宠默认打生产群  
+- 把静态 pet token/固定群当作新用户的默认配置  
+- 未经用户选择就自动打开 WorkPanel 或自动 @ 协调 Agent  
 - 把业务 IM/群管理做进 Connecter  
 
 ## 8. 风险
@@ -154,7 +171,7 @@ WorkPanel → Connecter：用于跨实例协同时的登记/回调（阶段后�
 | 风险 | 缓解 |
 |------|------|
 | 中继成为单点 | health + 简单重启；配置热更可后置 |
-| 误路由到 prod | 默认 canary；prod 需显式开关 + 审计日志 |
+| 误路由到未授权环境 | 个人通道默认 `8080`、显式才用 `8081`；旧 pet 仍默认 canary 且 `allowProdFromPet=false` |
 | 暴露面 | 仅 HTTPS、鉴权、限流；不把 WP 管理端口裸奔到公网 |
 | 与「纯 CLI」叙事变化 | 文档改为「CLI + 中继服务」；GUI 只在 WorkPet |
 | Agent 异步 | 受理≠完成；需 runs 回读协议 |

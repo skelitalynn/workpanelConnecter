@@ -12,30 +12,38 @@
 | [调度边界](docs/scheduling-boundaries.md) | In/Out |
 | [Roadmap](docs/ROADMAP.md) | 阶段总览 |
 
-## 中继（Phase 1 + 1.5）
+## 中继（个人入口 + 旧 pet 兼容）
+
+WorkPet **默认**只配置 Connector HTTPS 地址，用 WorkPanel 账号登录，访问该账号已授权的群组；Agent 由用户显式 `@`。环境：`8080` = 正式（默认），`8081` = 验证（显式选择）。
 
 ```bash
-cp config/relay.example.json config/relay.json   # 含 pets[] 配置式注册；已 gitignore
+cp config/relay.example.json config/relay.json   # 含 personalAccess + 可选 pets[]；已 gitignore
 # 开发（免 root）：
 CONNECTER_RELAY_PORT=9080 CONNECTER_RELAY_CONFIG=config/relay.json npm run relay
 
 # 探活
 curl -sS http://127.0.0.1:9080/v1/health
 
-# Pet 上行（Bearer = pets[].token）
-curl -sS -H "Authorization: Bearer dev-pet-token-change-me" \
+# 个人通道：列出环境（默认 8080）
+curl -sS http://127.0.0.1:9080/v1/user-environments
+```
+
+WorkPet 示例配置见 `apps/workpet/config.example.json`：新版只有 `connecterBaseUrl`。静态 token/group/agent 仅在 `legacyMode=true` 时使用。
+
+生产听 **:80**（外层 HTTPS）。个人默认路由 WP `:8080`。SQLite：`data/connector.db`（WAL）。
+
+门禁：`npm test` · `npm run test:personal-session` · `npm run test:personal-chat` · `npm run test:relay`（旧 pet 兼容，含幂等/回显/死信/revoke）
+
+### 兼容：旧 pet token 通道
+
+仅用于已有 `pets[].token` 部署，不是新用户默认步骤：
+
+```bash
+curl -sS -H "Authorization: Bearer <legacy-pet-token>" \
   -H 'content-type: application/json' \
   -d '{"id":"msg_demo_1","group":"灰度测试","prompt":"hello"}' \
   http://127.0.0.1:9080/v1/chat
-
-# 轮询回显
-curl -sS -H "Authorization: Bearer dev-pet-token-change-me" \
-  'http://127.0.0.1:9080/v1/messages?since=0&group=%E7%81%B0%E5%BA%A6%E6%B5%8B%E8%AF%95'
 ```
-
-生产听 **:80**（Phase 2）。默认 `env=canary` → WP `:8081`。SQLite：`data/connector.db`（WAL）。
-
-门禁：`npm test` · `npm run test:relay`（含幂等/回显/死信/revoke）· `npm run test:canary`
 
 ## CLI / 门禁
 
@@ -49,7 +57,7 @@ npm run test:relay    # 中继门禁（开发 9080 → canary）
 
 - 代码写在仓库根 / `src/` / `bin/` / `apps/`；勿写入 `.linlis/agents/`
 - 实现 Owner：**cs**（codex 通道恢复前）
-- 勿 WP promote；勿默认打 prod
+- 勿 WP promote；勿改云上 8080/8081/9080。WorkPet 个人默认 `8080`；旧 pet 仍勿默认打 prod
 
 ## Spec Kit / 多 Agent 协作
 

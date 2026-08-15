@@ -14,8 +14,8 @@
 
 | 能力 | 归属 |
 |------|------|
-| HTTP 中继（`:80` / 开发 `9080`） | Connecter relay：`/v1/health|envs|chat|runs|logs` |
-| 按 env 路由到 WP canary/prod | Connecter 配置 `backends`（自身无产/灰双槽） |
+| HTTP 中继（`:80` / 开发 `9080`） | Connecter relay：旧 `/v1/health|envs|chat|runs|logs` + 个人 `/v1/user-*` |
+| 按环境路由到 WP `8080`/`8081` | Connecter 配置 `personalAccess.environments` 与旧 `backends`（`prod`/`canary` 为别名；自身无产/灰双槽） |
 | 跨 WP 调度发起与结果摘要 | Connecter CLI + 中继 |
 | 在线服务/群组发现与刷新 | Connecter CLI |
 | 调度记录查询 | Connecter CLI / 中继 `/v1/logs` |
@@ -27,7 +27,7 @@
 | 禁止项 | 归属 |
 |--------|------|
 | 网页端 / 业务 UI / 群聊产品功能 | WorkPanel 产品侧；桌宠 UI 仅 WorkPet |
-| WorkPet 默认打生产环境 | 禁止；`allowProdFromPet=false` |
+| WorkPet 未经选择就打 `8081`，或旧 pet token 默认打生产 | 个人默认 `8080`；旧通道 `allowProdFromPet=false` |
 | 工作 Agent 人格、提示词、领域工具 | 各 WP 工作 Agent |
 | 团队内部成员间调度实现 | 协调 Agent（WP 仓） |
 | 新建 AT2AT 或私有跨团队协议 | 禁止；统一 A2A 扩展 |
@@ -39,7 +39,7 @@
 ## 4. 部署与交互硬约束
 
 1. Connecter **中继占 :80**（开发可用 `CONNECTER_RELAY_PORT=9080`）；自身不做产/灰双槽。  
-2. MVP 默认路由 **canary**（如 WP `:8081`）；prod 需显式允许。  
+2. 个人 WorkPet 默认路由 **`8080` 正式生产**；`8081` 灰度验证需用户显式选择。旧 pet 通道仍默认 **canary（`:8081`）**，`prod` 需显式允许。  
 3. 过渡期：中继以 WP 群 admin/值班 Agent 为门面；专用非 AI 协调 Agent 为后续。  
 4. 协调/门面不可用 ⇒ **调度失败**（不旁路工作 Agent）。  
 5. 触及 WP 生产/灰度部署时，不得由 Connecter 直接 promote/改写生产槽。  

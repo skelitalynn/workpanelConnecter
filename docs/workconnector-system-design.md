@@ -19,7 +19,7 @@ WorkConnector（下称 Connecter）是 WorkPet（本地桌宠）与 WorkPanel（
 | P1 无业务状态 | 中继只存「连接态」与「转发态」，不存业务语义 |
 | P2 适配器化 | WorkPanel / 未来 WorkPad 等都是 backend adapter，新增后端不改核 |
 | P3 契约先行 | 对外统一消息信封（envelope），内部实现可替换 |
-| P4 默认安全 | 默认 canary、prod 显式开关、token 可吊销 |
+| P4 默认安全 | 个人通道默认 `8080`、`8081` 需显式选择；旧 pet token 仍默认 canary、prod 显式开关、token 可吊销 |
 | P5 可恢复 | 消息/run 落盘 + 幂等 + 重试，重启不丢关键状态 |
 
 ## 1. 整体架构
@@ -44,8 +44,9 @@ WorkConnector（下称 Connecter）是 WorkPet（本地桌宠）与 WorkPanel（
 关键拓扑决策（承 D5/D6/D8/D10）：
 
 - Connecter **单实例、单端口 :80**；开发期 `CONNECTER_RELAY_PORT=9080`
-- 后端注册在配置：`canary → 127.0.0.1:8081`、`prod → 127.0.0.1:8080`；请求带 `env` 或走默认
-- MVP 消息主路径 `WorkPet → Connecter → WorkPanel`；回显走**轮询**（WorkPet 拉取），`WorkPanel → Connecter → WorkPet` 推送为二期（WS/回调），但**协议与数据模型现在就按双向设计**，避免二期返工
+- 后端注册在配置：现行 `8080 → 127.0.0.1:8080`、`8081 → 127.0.0.1:8081`；旧 pet 路由仍可用 `prod`/`canary` 别名
+- WorkPet 个人入口默认 `8080`；`8081` 仅验证/发布时由用户主动选择
+- 个人消息主路径 `WorkPet → Connecter → WorkPanel`，WorkPet 每 2 秒轮询 `/v1/user-sync`；旧 pet 通道仍轮询 `GET /v1/messages`。上游增量当前由授权群 REST 合成游标实现，**未**接入 WorkPanel WebSocket
 
 ## 2. 核心模块划分
 
@@ -71,10 +72,13 @@ WorkConnector（下称 Connecter）是 WorkPet（本地桌宠）与 WorkPanel（
 |---|---|---|---|
 | GET | `/v1/health` | 探活 | 无 |
 | POST | `/v1/register` | Agent 注册（见 §3.3） | 用户 token |
-| POST | `/v1/chat` | 上行：发消息 `{env, group, agent, content}` → 受理回执 | pet token |
-| GET | `/v1/messages?since=<cursor>` | 下行回显：拉取本 Agent 实例的新消息（轮询） | pet token |
-| GET | `/v1/runs/{id}` | 查 run 状态 | pet token |
-| POST | `/v1/session/revoke` | 主动下线 | pet token |
+| GET | `/v1/user-environments` | 列出 `8080`/`8081` 及默认环境 | 无 |
+| POST | `/v1/user-sessions` | WorkPanel 账号登录，签发短期 Connector token | 登录体 |
+| GET | `/v1/user-groups` 等 | 个人授权群、历史、发送、已读、同步 | 个人 session |
+| POST | `/v1/chat` | 上行：发消息 `{env, group, agent, content}` → 受理回执 | **旧** pet token |
+| GET | `/v1/messages?since=<cursor>` | 下行回显：拉取本 Agent 实例的新消息（轮询） | **旧** pet token |
+| GET | `/v1/runs/{id}` | 查 run 状态 | **旧** pet token |
+| POST | `/v1/session/revoke` | 主动下线 | **旧** pet token |
 
 二期（协议预留，不实现）：`WS /v1/ws` 长连接替代轮询；`POST /v1/callback` 供 WorkPanel 侧推送。
 
@@ -104,7 +108,8 @@ WorkConnector（下称 Connecter）是 WorkPet（本地桌宠）与 WorkPanel（
 
 ### 3.4 注册协议（MVP 简化 + 协议预留）
 
-- **MVP：配置式注册**——`relay.json` 登记 `pets: [{id, token, groups: [{env, groupId, agentName}]}]`，启动即生效，无运行时注册 API 的审批复杂度
+- **现行：个人登录**——WorkPet 只配 Connector HTTPS，用户用 WorkPanel 账号换短期会话；群与 Agent 来自账号权限和显式 `@`
+- **兼容：配置式 pet 注册**——`relay.json` 仍可登记 `pets: [{id, token, groups: [{env, groupId, agentName}]}]`
 - **协议预留（二期）**：`POST /v1/register` 动态注册 → 管理员审批 → 绑定群；一条 WorkPet 可注册**多个 Agent 实例**（每群一个），对应 `agent_instances` 表
 
 ## 4. 数据结构设计
@@ -140,11 +145,11 @@ MVP 持久化策略：`messages` / `runs` / `agent_instances` / `sessions` **落
 
 | 项 | MVP | 二期 |
 |---|---|---|
-| 链路 | WorkPet → Connecter(:80) → WP canary | WP → Connecter 推送/回调 |
+| 链路 | WorkPet → Connecter(:80) → WP `8080`（默认）或 `8081`（显式） | WP → Connecter 推送/回调 |
 | 注册 | 配置式（relay.json pets 段） | `/v1/register` 动态 + 审批 |
 | 回显 | WorkPet 轮询 `GET /v1/messages` | WS 长连接 |
 | 持久化 | messages/runs/registrations/sessions 落 SQLite | 分片/多实例 |
-| 安全 | token 鉴权 + 默认 canary + prod 显式开关 | mTLS / 吊销 UI |
+| 安全 | 个人会话可吊销；旧 pet 仍 `allowProdFromPet=false` | mTLS / 吊销 UI |
 | 适配器 | workpanel（已有） | workpad 等 |
 
 ### 5.2 落地顺序（衔接 cs 已完成的 Phase 0–1）
@@ -179,7 +184,7 @@ MVP 持久化策略：`messages` / `runs` / `agent_instances` / `sessions` **落
 |---|---|
 | 中继单点 | health + systemd 自动重启；配置热更后置 |
 | 消息丢失/重复 | 落盘 + 幂等键 + 游标续拉（§5.3） |
-| 误打生产 | `allowProdFromPet=false` 硬默认 + 审计日志 |
+| 误打未授权环境 | 个人默认 `8080`；旧 pet `allowProdFromPet=false` + 审计日志 |
 | SQLite 写瓶颈 | WAL + 写串行化；多实例期换 PG（适配器隔离） |
 | 与 cs 实现并行冲突 | 本设计为文档，Phase 1.5 起实现前先在群内确认 |
 | token 泄露 | 可吊销 + 轮换；二期 mTLS |
