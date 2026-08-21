@@ -33,8 +33,7 @@ export async function syncConfigPets(config) {
         const env = g.env || config.defaults?.env || 'canary';
         const groupId = g.groupId || g.group || g.id;
         const groupName = g.groupName || g.name || groupId;
-        const agentName =
-          g.agentName || config.defaults?.coordinatorAgentName || 'Cursor Agent';
+        const agentName = g.adminAgentName || g.agentName || '_pet';
         if (!groupId) throw new Error(`pet ${pet.id} group missing groupId`);
 
         const instanceId = `${pet.id}:${env}:${groupId}:${agentName}`;
@@ -122,6 +121,29 @@ export function listAgentInstancesForPet(petId) {
     .all(petId);
 }
 
+export async function ensureAgentInstance({ petId, env, groupId, groupName, agentName }) {
+  return writeTx((database) => {
+    const instanceId = `${petId}:${env}:${groupId}:${agentName}`;
+    database
+      .prepare(
+        `INSERT INTO agent_instances
+          (id, pet_id, agent_type, env, group_id, group_name, agent_name, status)
+         VALUES (?, ?, 'pet', ?, ?, ?, ?, 'active')
+         ON CONFLICT(pet_id, env, group_id, agent_name) DO UPDATE SET
+           group_name = excluded.group_name,
+           status = 'active'`
+      )
+      .run(instanceId, petId, env, groupId, groupName || groupId, agentName);
+
+    return database
+      .prepare(
+        `SELECT * FROM agent_instances
+         WHERE pet_id = ? AND env = ? AND group_id = ? AND agent_name = ?`
+      )
+      .get(petId, env, groupId, agentName);
+  });
+}
+
 export function resolveAgentInstance(petId, { env, group, agent }) {
   const instances = listAgentInstancesForPet(petId);
   if (!instances.length) return null;
@@ -145,16 +167,57 @@ export function resolveAgentInstance(petId, { env, group, agent }) {
 /** Simple sliding-window rate limit: max N per minute per pet. */
 const buckets = new Map();
 
-export function checkRateLimit(petId, limitPerMin = 60) {
+export function checkRateLimit(petId, limitPerMin = 60, bucket = 'chat') {
   const now = Date.now();
   const windowMs = 60_000;
-  let arr = buckets.get(petId) || [];
+  const key = `${petId}:${bucket}`;
+  let arr = buckets.get(key) || [];
   arr = arr.filter((t) => now - t < windowMs);
   if (arr.length >= limitPerMin) {
-    buckets.set(petId, arr);
+    buckets.set(key, arr);
     return { ok: false, error: 'rate limit exceeded' };
   }
   arr.push(now);
-  buckets.set(petId, arr);
+  buckets.set(key, arr);
   return { ok: true };
+}
+
+function loginPetId(username) {
+  const slug = String(username || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 24);
+  if (slug) return `pet-login-${slug}`;
+  return `pet-login-${hashToken(username).slice(0, 12)}`;
+}
+
+/** Reuse a provisioned pet token, or mint a session for a WP user who logged in. */
+export async function issueLoginPet(config, { username }) {
+  const match = (config.pets || []).find(
+    (p) => p.wpAuth?.username === username || p.wpUsername === username
+  );
+  if (match?.id && match?.token) {
+    return { petId: match.id, token: match.token, reused: true };
+  }
+
+  const petId = loginPetId(username);
+  const token = `login_${randomUUID()}`;
+  await writeTx((database) => {
+    database
+      .prepare(
+        `INSERT INTO pets (id, owner_user_id, name, status, last_seen_at)
+         VALUES (?, NULL, ?, 'online', datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           status = 'online',
+           last_seen_at = datetime('now')`
+      )
+      .run(petId, username);
+    database
+      .prepare(
+        `INSERT INTO sessions (id, pet_id, agent_instance_id, token_hash, status)
+         VALUES (?, ?, NULL, ?, 'active')`
+      )
+      .run(`sess_${randomUUID()}`, petId, hashToken(token));
+  });
+  return { petId, token, reused: false };
 }

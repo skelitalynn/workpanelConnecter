@@ -1,6 +1,7 @@
 import { listPendingAccepted, db } from './db.js';
 import { markDelivered, markFailed } from './messaging.js';
-import { dispatchWorkPanel } from '../workpanelClient.js';
+import { dispatchWorkPanel, serverForPet } from '../workpanelClient.js';
+import { enqueueRunnerTask, findRunnerBinding, isRunnerHeartbeatFresh, runnerHeartbeatTtlSec } from './runners.js';
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -29,21 +30,52 @@ export async function deliverOnce(config, messageRow) {
     return { ok: false, error: 'prod forbidden' };
   }
 
+  const targetAgentName = envelope.to?.id || instance.agent_name;
+  const binding = findRunnerBinding({
+    ...instance,
+    agent_name: targetAgentName,
+  });
+  if (binding) {
+    if (!isRunnerHeartbeatFresh(binding, runnerHeartbeatTtlSec(config))) {
+      await markFailed(messageRow.id, 'runner_offline', 3);
+      return { ok: false, error: 'runner_offline' };
+    }
+    const task = await enqueueRunnerTask({
+      runnerId: binding.runner_id,
+      channelId: binding.channel_id,
+      env: instance.env,
+      groupId: instance.group_id,
+      groupName: instance.group_name,
+      agentName: targetAgentName,
+      upMessage: messageRow,
+      content: envelope.payload?.content || '',
+    });
+    return { ok: true, runIds: [task.id], runner: true };
+  }
+
+
   const backend = config.backends?.[instance.env];
   if (!backend) {
     await markFailed(messageRow.id, `unknown env ${instance.env}`, 3);
     return { ok: false, error: 'unknown env' };
   }
 
-  const server = backendAsServer(backend);
+  const server = instance.pet_id
+    ? serverForPet(backend, config, instance.pet_id)
+    : backendAsServer(backend);
   const team = {
     id: instance.group_id,
     name: instance.group_name || instance.group_id,
-    coordinatorAgentName: instance.agent_name,
+    coordinatorAgentName: targetAgentName,
   };
-  const content = envelope.payload?.content || '';
+  const payload = envelope.payload || {};
+  const content = payload.content || '';
 
-  const result = await dispatchWorkPanel(server, team, content);
+  const result = await dispatchWorkPanel(server, team, content, {
+    petName: payload.petName,
+    mentionAgentName: payload.mentionAgentName,
+    formattedContent: payload.formatted ? payload.content : undefined,
+  });
   if (!result.ok) {
     const retries = (messageRow.retries || 0) + 1;
     await markFailed(messageRow.id, result.error, retries);

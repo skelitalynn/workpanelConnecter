@@ -7,13 +7,16 @@
 export function createConnecterClient(cfg) {
     const base = String(cfg.connecterBaseUrl || cfg.baseUrl || '').replace(/\/+$/, '');
     const token = cfg.token || '';
+    const fetchImpl = cfg.fetchImpl || globalThis.fetch;
     const defaults = {
       env: cfg.env || 'canary',
       group: cfg.group || '',
       agent: cfg.agent || '',
+      petName: cfg.petName || '',
     };
     if (!base) throw new Error('connecterBaseUrl required');
     if (!token) throw new Error('token required');
+    if (typeof fetchImpl !== 'function') throw new Error('fetch unavailable');
 
     async function request(path, opts = {}) {
       const headers = Object.assign(
@@ -22,7 +25,7 @@ export function createConnecterClient(cfg) {
       );
       let res;
       try {
-        res = await fetch(base + path, Object.assign({}, opts, { headers }));
+        res = await fetchImpl(base + path, Object.assign({}, opts, { headers }));
       } catch (e) {
         const err = new Error('network: ' + e.message);
         err.kind = 'network';
@@ -39,7 +42,29 @@ export function createConnecterClient(cfg) {
       return body;
     }
 
+    function buildChatBody(prompt, o = {}) {
+      const body = {
+        id: o.id,
+        prompt,
+        env: o.env || defaults.env,
+        group: o.group || defaults.group,
+      };
+      const groupOverridden = Boolean(o.group);
+      const agent = o.agent || (!groupOverridden ? defaults.agent : '');
+      const petName = o.petName || defaults.petName;
+      if (agent) body.agent = agent;
+      if (petName) body.petName = petName;
+      return body;
+    }
+
+    function envQuery(o = {}) {
+      const q = new URLSearchParams();
+      q.set('env', o.env || defaults.env);
+      return q;
+    }
+
     return {
+      buildChatBody,
       /** GET /v1/health */
       health: () => request('/v1/health'),
       /** GET /v1/envs */
@@ -54,14 +79,18 @@ export function createConnecterClient(cfg) {
       chat: (prompt, o = {}) =>
         request('/v1/chat', {
           method: 'POST',
-          body: JSON.stringify({
-            id: o.id,
-            prompt,
-            env: o.env || defaults.env,
-            group: o.group || defaults.group,
-            agent: o.agent || defaults.agent,
-          }),
+          body: JSON.stringify(buildChatBody(prompt, o)),
         }),
+      groups: (o = {}) => request('/v1/groups?' + envQuery(o).toString()),
+      group: (groupId, o = {}) =>
+        request('/v1/groups/' + encodeURIComponent(groupId) + '?' + envQuery(o).toString()),
+      groupMessages: (groupId, o = {}) => {
+        const q = envQuery(o);
+        if (o.limit) q.set('limit', String(o.limit));
+        return request(
+          '/v1/groups/' + encodeURIComponent(groupId) + '/messages?' + q.toString()
+        );
+      },
       /**
        * GET /v1/messages?since=… （轮询回显，N2）
        * @param {number} since

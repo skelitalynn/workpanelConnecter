@@ -10,7 +10,7 @@
     "dev:ui": "vite --host 127.0.0.1 --port 1420",
     "build:ui": "vite build",
     "build": "tauri build",
-    "test:ui": "node tests/petConfig.test.mjs && node tests/sessionStore.test.mjs && node tests/chatState.test.mjs && node tests/connecterApi.test.mjs && node tests/markdown.test.mjs && node tests/chatView.test.mjs && node tests/mentions.test.mjs && node tests/notifications.test.mjs",
+    "test:ui": "node --test tests/petConfig.test.mjs tests/sessionStore.test.mjs tests/chatState.test.mjs tests/connecterApi.test.mjs tests/markdown.test.mjs tests/chatView.test.mjs tests/mentions.test.mjs tests/notifications.test.mjs tests/petStamp.test.mjs tests/xiaoaiAnnounce.test.mjs tests/petAppearance.test.mjs tests/spriteCustomize.test.mjs",
     "test:workpet": "node ../../scripts/workpet-gate.js"
   },
   "dependencies": {

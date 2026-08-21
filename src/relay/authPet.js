@@ -9,10 +9,16 @@ import {
   touchPet,
   checkRateLimit,
 } from './registry.js';
+import { findRunnerByToken, touchRunner } from './runners.js';
+import { findHostPeerByToken } from './hostPeers.js';
 
 export { extractBearer, checkBearer as checkBearerLegacy } from './auth.js';
 
-export function authenticateRequest(req, config, { rateLimit = true } = {}) {
+export function authenticateRequest(
+  req,
+  config,
+  { rateLimit = true, rateBucket = 'chat', limitPerMin } = {}
+) {
   const token = extractBearer(req);
   if (!token) {
     return { ok: false, status: 401, error: 'missing bearer token' };
@@ -25,8 +31,12 @@ export function authenticateRequest(req, config, { rateLimit = true } = {}) {
       return { ok: false, status: 401, error: 'session revoked' };
     }
     if (rateLimit) {
-      const lim = config.rateLimitPerMin ?? 60;
-      const rl = checkRateLimit(session.pet_id, lim);
+      const lim =
+        limitPerMin ??
+        (rateBucket === 'console'
+          ? config.consoleRateLimitPerMin ?? 120
+          : config.rateLimitPerMin ?? 60);
+      const rl = checkRateLimit(session.pet_id, lim, rateBucket);
       if (!rl.ok) {
         return { ok: false, status: 429, error: rl.error };
       }
@@ -45,6 +55,30 @@ export function authenticateRequest(req, config, { rateLimit = true } = {}) {
   const tokens = config?.auth?.tokens || [];
   if (tokens.includes(token)) {
     return { ok: true, kind: 'ops', petId: null, client: 'ops' };
+  }
+
+  // runner token (E1/E2 pluggable slot)
+  const runner = findRunnerByToken(token);
+  if (runner) {
+    if (runner.status !== 'active') {
+      return { ok: false, status: 401, error: 'runner disabled' };
+    }
+    touchRunner(runner.id);
+    return { ok: true, kind: 'runner', petId: null, runner, client: 'runner' };
+  }
+
+  const peer = findHostPeerByToken(token);
+  if (peer) {
+    if (peer.status !== 'active') {
+      return { ok: false, status: 401, error: 'peer disabled' };
+    }
+    return {
+      ok: true,
+      kind: 'peer',
+      petId: null,
+      peer,
+      client: 'peer',
+    };
   }
 
   return { ok: false, status: 401, error: 'invalid bearer token' };
